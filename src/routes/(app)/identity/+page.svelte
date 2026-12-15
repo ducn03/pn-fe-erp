@@ -12,6 +12,7 @@
     UserTable,
     RoleTemplateManager,
     getUsers,
+    UserStatus,
     type User
   } from '$features/identity';
 
@@ -19,19 +20,35 @@
     authStore.hasPermission('USER_VIEW') || authStore.hasPermission('USER_MANAGE')
   );
   let activeTab = $state<'users' | 'templates'>('users');
+  let statusFilter = $state<'ACTIVE' | 'ALL'>('ACTIVE');
   let users = $state<User[]>([]);
   let loading = $state(true);
+
+  let displayedUsers = $derived.by(() => {
+    if (statusFilter === 'ALL') {
+      return users;
+    }
+    return users.filter((u) => u.status === UserStatus.ACTIVE);
+  });
+
+  let activeUsersCount = $derived.by(() => {
+    return users.filter((u) => u.status === UserStatus.ACTIVE).length;
+  });
 
   async function loadUsers(isManual = false) {
     if (!hasAccess) return;
     loading = true;
     try {
-      users = await getUsers();
+      users = await getUsers({ size: 100 });
       if (isManual) {
         toast.success('Đã cập nhật danh sách người dùng mới nhất!');
       }
     } catch (err: any) {
-      toast.error('Lỗi khi tải danh sách người dùng: ' + (err.message || 'Lỗi kết nối'));
+      let errMsg = 'Lỗi kết nối';
+      if (err && err.message) {
+        errMsg = err.message;
+      }
+      toast.error('Lỗi khi tải danh sách người dùng: ' + errMsg);
     } finally {
       loading = false;
     }
@@ -79,7 +96,7 @@
         class:active={activeTab === 'users'}
         onclick={() => (activeTab = 'users')}
       >
-        Danh Sách Nhân Sự & Tài Khoản ({users.length})
+        Danh Sách Nhân Sự & Tài Khoản ({activeUsersCount})
       </button>
       <button
         type="button"
@@ -97,16 +114,33 @@
       <div class="table-header">
         <div>
           <h3 class="table-title">Danh sách nhân sự & quyền hạn</h3>
-          <p class="text-muted">Tổng cộng {users.length} tài khoản đang hoạt động trong hệ thống.</p>
+          <p class="text-muted">
+            Đang hiển thị {displayedUsers.length} tài khoản ({activeUsersCount} đang hoạt động / {users.length} tổng số).
+          </p>
         </div>
-        {#if authStore.isAdmin && authStore.hasPermission('USER_MANAGE')}
-          <Button variant="primary" size="sm" onclick={() => goto('/identity/create')}>
-            + Thêm nhân sự mới
-          </Button>
-        {/if}
+        <div class="header-tools">
+          <div class="status-pills">
+            <button
+              type="button"
+              class="status-pill-btn"
+              class:active={statusFilter === 'ACTIVE'}
+              onclick={() => (statusFilter = 'ACTIVE')}
+            >
+              Đang hoạt động ({activeUsersCount})
+            </button>
+            <button
+              type="button"
+              class="status-pill-btn"
+              class:active={statusFilter === 'ALL'}
+              onclick={() => (statusFilter = 'ALL')}
+            >
+              Tất cả ({users.length})
+            </button>
+          </div>
+        </div>
       </div>
 
-      <UserTable bind:users />
+      <UserTable users={displayedUsers} />
     </Card>
   {:else if activeTab === 'templates' && authStore.isAdmin}
     <RoleTemplateManager />
@@ -120,7 +154,8 @@
     gap: 10px;
     margin-bottom: 22px;
     border-bottom: 2px solid var(--pn-border, #E8DFD8);
-    padding-bottom: 2px;
+    overflow-x: auto;
+    overflow-y: hidden;
   }
 
   .tab-nav-item {
@@ -133,7 +168,7 @@
     cursor: pointer;
     border-radius: 8px 8px 0 0;
     border-bottom: 3px solid transparent;
-    margin-bottom: -4px;
+    white-space: nowrap;
     transition: all 0.2s ease;
     display: inline-flex;
     align-items: center;
@@ -159,6 +194,40 @@
     margin-bottom: 18px;
     flex-wrap: wrap;
     gap: 12px;
+  }
+
+  .header-tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .status-pills {
+    display: inline-flex;
+    background: var(--pn-sidebar-bg, #FDF9F2);
+    border: 1px solid var(--pn-line, #EEE3D3);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 4px;
+  }
+
+  .status-pill-btn {
+    border: none;
+    background: transparent;
+    padding: 5px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--pn-ink-soft, #6B5D4F);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .status-pill-btn.active {
+    background: var(--pn-paper, #FFFFFF);
+    color: var(--pn-orange, #F0821E);
+    box-shadow: 0 1px 3px rgba(43, 33, 22, 0.08);
   }
 
   .table-title {

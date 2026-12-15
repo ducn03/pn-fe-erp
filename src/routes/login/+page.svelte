@@ -27,9 +27,6 @@
     if (authStore.isAdminOrDirector || authStore.hasPermission('DASHBOARD_VIEW') || authStore.hasPermission('REPORT_VIEW')) {
       return '/';
     }
-    if (authStore.hasPermission('INVENTORY_VIEW')) {
-      return '/kho';
-    }
     if (authStore.hasPermission('USER_VIEW') || authStore.hasPermission('USER_MANAGE')) {
       return '/identity';
     }

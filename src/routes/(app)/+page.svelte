@@ -99,7 +99,7 @@
         </div>
         <h3 class="module-title">Thông Tin Doanh Nghiệp</h3>
         <p class="module-desc">
-          Quản lý pháp nhân công ty, mã số thuế, cơ cấu 5 phòng ban và bảng phân định vai trò trách nhiệm.
+          Quản lý pháp nhân công ty, sứ mệnh thương hiệu, sơ đồ tổ chức nhân sự, cơ cấu phòng ban và tài nguyên dùng chung.
         </p>
         <div class="module-footer">
           <a href="/company" class="module-action-link">

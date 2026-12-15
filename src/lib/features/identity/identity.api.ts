@@ -61,6 +61,13 @@ export async function getUsers(params?: UserListParams): Promise<User[]> {
       departmentId: u.departmentId,
       departmentName: deptName,
       department: deptName,
+      managerId: u.managerId,
+      managerName: u.managerName,
+      jobTitle: u.jobTitle,
+      teamName: u.teamName,
+      employmentType: u.employmentType,
+      responsibilities: u.responsibilities,
+      coordination: u.coordination,
       companyId: u.companyId,
       status: u.status,
       roleId: u.roleId,
@@ -108,6 +115,24 @@ export async function createUser(input: CreateUserInput): Promise<User> {
   if (input.companyId) {
     payload.companyId = input.companyId;
   }
+  if (input.managerId) {
+    payload.managerId = input.managerId;
+  }
+  if (input.jobTitle) {
+    payload.jobTitle = input.jobTitle;
+  }
+  if (input.teamName) {
+    payload.teamName = input.teamName;
+  }
+  if (input.employmentType) {
+    payload.employmentType = input.employmentType;
+  }
+  if (input.responsibilities) {
+    payload.responsibilities = input.responsibilities;
+  }
+  if (input.coordination) {
+    payload.coordination = input.coordination;
+  }
 
   const res = await apiClient.post<ApiEnvelope<any> | any>(ENDPOINTS.IDENTITY.USERS, payload);
   let created = res;
@@ -143,6 +168,13 @@ export async function createUser(input: CreateUserInput): Promise<User> {
     departmentId: created.departmentId,
     departmentName: deptName,
     department: deptName,
+    managerId: created.managerId,
+    managerName: created.managerName,
+    jobTitle: created.jobTitle,
+    teamName: created.teamName,
+    employmentType: created.employmentType,
+    responsibilities: created.responsibilities,
+    coordination: created.coordination,
     companyId: created.companyId,
     status: created.status,
     roleId: created.roleId,
@@ -196,6 +228,13 @@ export async function getUserById(id: number | string): Promise<User> {
     departmentId: u.departmentId,
     departmentName: deptName,
     department: deptName,
+    managerId: u.managerId,
+    managerName: u.managerName,
+    jobTitle: u.jobTitle,
+    teamName: u.teamName,
+    employmentType: u.employmentType,
+    responsibilities: u.responsibilities,
+    coordination: u.coordination,
     companyId: u.companyId,
     status: u.status,
     roleId: u.roleId,

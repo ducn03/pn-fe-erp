@@ -14,29 +14,11 @@ export enum HealthStatus {
   DOWN = 'DOWN'
 }
 
-
-
 export enum ToastType {
   INFO = 'info',
   SUCCESS = 'success',
   WARNING = 'warning',
   ERROR = 'error'
-}
-
-export enum SystemRoleCode {
-  SUPER_ADMIN = 'SUPER_ADMIN',
-  ROLE_ADMIN = 'ROLE_ADMIN',
-  ROLE_DIRECTOR = 'ROLE_DIRECTOR',
-  ROLE_ACCOUNTANT = 'ROLE_ACCOUNTANT',
-  ROLE_WAREHOUSE = 'ROLE_WAREHOUSE',
-  ROLE_QA_QC = 'ROLE_QA_QC',
-  ROLE_PRODUCTION = 'ROLE_PRODUCTION'
-}
-
-export enum InventoryStockStatus {
-  IN_STOCK = 'IN_STOCK',
-  LOW_STOCK = 'LOW_STOCK',
-  OUT_OF_STOCK = 'OUT_OF_STOCK'
 }
 
 export const UI_CONSTANTS = {

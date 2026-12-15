@@ -23,15 +23,19 @@
       case 'ROLE_DIRECTOR':
         return 'Ban Giám Đốc';
       case 'ROLE_BRANCH_MANAGER':
-        return 'Quản Lý Chi Nhánh';
-      case 'ROLE_KHO':
-        return 'Thủ Kho';
+        return 'Branch Manager';
+      case 'ROLE_MARKETING_MANAGER':
+        return 'Marketing Manager';
       case 'ROLE_KE_TOAN':
-        return 'Kế Toán';
-      case 'ROLE_SAN_XUAT':
-        return 'Tổ Trưởng Sản Xuất';
-      case 'ROLE_QC':
-        return 'Kỹ Thuật Viên QC';
+        return 'Kế Toán & Hành Chính';
+      case 'ROLE_MEDIA_EXECUTIVE':
+        return 'Media Executive';
+      case 'ROLE_ECOMMERCE_EXECUTIVE':
+        return 'E-commerce Executive';
+      case 'ROLE_QC_FULFILLMENT':
+        return 'QC & Fulfillment';
+      case 'ROLE_IT_DEVELOPER':
+        return 'IT & Web Developer';
       default:
         return code.replace('ROLE_', '');
     }
@@ -66,10 +70,6 @@
         {#if authStore.isAdmin || authStore.hasPermission('DASHBOARD_VIEW')}
           <Button variant="primary" onclick={() => goto('/')}>
             Về Bàn Làm Việc
-          </Button>
-        {:else if authStore.hasPermission('INVENTORY_VIEW')}
-          <Button variant="primary" onclick={() => goto('/kho')}>
-            Đến Kho Hạt
           </Button>
         {:else}
           <Button variant="primary" onclick={() => goto('/company')}>

@@ -1,6 +1,6 @@
 /**
  * Centralized API Endpoints for Premier Nuts ERP
- * Supports pn-api-gateway (port 8080) and direct pn-identity dev mode (port 8081)
+ * Supports pn-api-gateway (port 9000) and direct pn-identity dev mode (port 9001)
  */
 
 export const DEFAULT_GATEWAY_URL = 'http://localhost:9000';
@@ -37,7 +37,7 @@ export const ENDPOINTS = {
     HEALTH: '/actuator/health',
     INFO: '/actuator/info'
   },
-  // pn-identity Service (Direct /api/v1/** or Gateway /api/v1/identity/**)
+  // pn-identity Service (Direct /api/v1/** via Gateway :9000)
   IDENTITY: {
     LOGIN: '/api/v1/auth/login',
     REFRESH: '/api/v1/auth/refresh',
@@ -48,15 +48,13 @@ export const ENDPOINTS = {
     CHECK_USERNAME: '/api/v1/users/check-username',
     CHECK_EMAIL: '/api/v1/users/check-email',
     COMPANY: '/api/v1/company',
+    COMPANY_RESOURCES: '/api/v1/company/resources',
+    COMPANY_ORG_CHART: '/api/v1/company/org-chart',
     COMPANIES: '/api/v1/companies',
+    DEPARTMENTS: '/api/v1/departments',
+    ROLES: '/api/v1/roles',
+    PERMISSIONS: '/api/v1/permissions',
     ROLES_PERMISSIONS: (roleId: number | string) => `/api/v1/roles/${roleId}/permissions`,
     LOGS_LOGIN: '/api/v1/logs/login'
-  },
-  // pn-inventory Service
-  INVENTORY: {
-    BATCHES: '/api/v1/inventory/batches',
-    CATEGORIES: '/api/v1/inventory/categories',
-    WAREHOUSES: '/api/v1/inventory/warehouses',
-    STOCK_REPORT: '/api/v1/inventory/reports/stock'
   }
 } as const;

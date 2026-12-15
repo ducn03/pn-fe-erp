@@ -3,7 +3,7 @@
   import { goto } from '$app/navigation';
   import { DateHelper } from '$core/utils';
   import { authStore } from '$core/stores';
-  import { UserStatus, type User, type UserRole } from '../identity.types';
+  import { UserStatus, UserRoleCode, type User, type UserRole } from '../identity.types';
   import { UI_CONSTANTS } from '$core/constants';
 
   interface Props {
@@ -12,11 +12,12 @@
 
   let { users = $bindable() }: Props = $props();
 
-
-
   function getUserStatusBadgeVariant(status: UserStatus | string): BadgeVariant {
     if (status === UserStatus.ACTIVE) {
       return BADGE_VARIANTS.SUCCESS;
+    }
+    if (status === UserStatus.INACTIVE) {
+      return BADGE_VARIANTS.NEUTRAL;
     }
     return BADGE_VARIANTS.ERROR;
   }
@@ -24,6 +25,9 @@
   function getUserStatusText(status: UserStatus | string): string {
     if (status === UserStatus.ACTIVE) {
       return 'Hoạt động';
+    }
+    if (status === UserStatus.INACTIVE) {
+      return 'Ngừng hoạt động';
     }
     return 'Đã khóa';
   }
@@ -38,29 +42,46 @@
     return UI_CONSTANTS.EMPTY_PLACEHOLDER;
   }
 
-  function getRoleBadge(role: UserRole | undefined) {
-    switch (role) {
+  function formatJobTitle(u: User): string {
+    if (u.jobTitle && u.jobTitle.trim().length > 0) {
+      return u.jobTitle;
+    }
+    if (u.roleName && u.roleName.trim().length > 0) {
+      return u.roleName;
+    }
+    return UI_CONSTANTS.EMPTY_PLACEHOLDER;
+  }
+
+  function getRoleBadge(roleCode: UserRole | undefined, roleName?: string): { label: string; variant: BadgeVariant } {
+    switch (roleCode) {
       case 'SUPER_ADMIN':
-      case 'ROLE_ADMIN':
-        return { label: 'Quản Trị Viên', variant: 'primary' as const };
-      case 'ROLE_DIRECTOR':
-        return { label: 'Ban Giám Đốc', variant: 'primary' as const };
-      case 'ROLE_BRANCH_MANAGER':
-        return { label: 'Quản Lý Chi Nhánh', variant: 'warning' as const };
-      case 'ROLE_KHO':
-        return { label: 'Thủ Kho', variant: 'warning' as const };
-      case 'ROLE_KE_TOAN':
-        return { label: 'Kế Toán', variant: 'neutral' as const };
-      case 'ROLE_SAN_XUAT':
-        return { label: 'Tổ Trưởng Sản Xuất', variant: 'success' as const };
-      case 'ROLE_QC':
-        return { label: 'Kỹ Thuật Viên QC', variant: 'outline' as const };
-      default:
+      case UserRoleCode.ROLE_ADMIN:
+        return { label: 'Quản Trị Viên', variant: BADGE_VARIANTS.PRIMARY };
+      case UserRoleCode.ROLE_DIRECTOR:
+        return { label: 'Ban Giám Đốc', variant: BADGE_VARIANTS.PRIMARY };
+      case UserRoleCode.ROLE_BRANCH_MANAGER:
+        return { label: 'Branch Manager', variant: BADGE_VARIANTS.WARNING };
+      case UserRoleCode.ROLE_MARKETING_MANAGER:
+        return { label: 'Marketing Manager', variant: BADGE_VARIANTS.WARNING };
+      case UserRoleCode.ROLE_KE_TOAN:
+        return { label: 'Kế Toán & Hành Chính', variant: BADGE_VARIANTS.NEUTRAL };
+      case UserRoleCode.ROLE_MEDIA_EXECUTIVE:
+        return { label: 'Media Executive', variant: BADGE_VARIANTS.SUCCESS };
+      case UserRoleCode.ROLE_ECOMMERCE_EXECUTIVE:
+        return { label: 'E-commerce Executive', variant: BADGE_VARIANTS.SUCCESS };
+      case UserRoleCode.ROLE_QC_FULFILLMENT:
+        return { label: 'QC & Fulfillment', variant: BADGE_VARIANTS.OUTLINE };
+      case UserRoleCode.ROLE_IT_DEVELOPER:
+        return { label: 'IT & Web Dev', variant: BADGE_VARIANTS.OUTLINE };
+      default: {
         let fallbackRole = 'Nhân Viên';
-        if (role) {
-          fallbackRole = role;
+        if (roleName && roleName.trim().length > 0) {
+          fallbackRole = roleName;
+        } else if (roleCode) {
+          fallbackRole = roleCode;
         }
-        return { label: fallbackRole, variant: 'neutral' as const };
+        return { label: fallbackRole, variant: BADGE_VARIANTS.NEUTRAL };
+      }
     }
   }
 
@@ -77,33 +98,51 @@
   <Table striped={true} hover={true}>
     <thead>
       <tr>
-        <th style="min-width: 140px;">Tài khoản</th>
-        <th style="min-width: 180px;">Họ và tên</th>
-        <th style="min-width: 200px;">Email</th>
-        <th style="min-width: 160px;">Phòng ban</th>
-        <th style="min-width: 170px;">Vai trò</th>
-        <th style="min-width: 110px;">Trạng thái</th>
-        <th style="min-width: 120px;">Ngày tạo</th>
-        <th style="min-width: 140px; text-align: right;">Thao tác</th>
+        <th style="min-width: 130px;">Tài khoản</th>
+        <th style="min-width: 210px;">Họ và tên & Chức vụ</th>
+        <th style="min-width: 190px;">Liên hệ</th>
+        <th style="min-width: 170px;">Phòng ban / Nhóm</th>
+        <th style="min-width: 165px;">Vai trò</th>
+        <th style="min-width: 120px;">Trạng thái</th>
+        <th style="min-width: 115px;">Ngày tạo</th>
+        <th style="min-width: 130px; text-align: right;">Thao tác</th>
       </tr>
     </thead>
     <tbody>
       {#each users as u (u.id)}
-        {@const roleInfo = getRoleBadge(u.role || (u.roles && u.roles[0]))}
+        {@const roleCodeVal = u.roleCode || (u.roles && u.roles[0]) || u.role}
+        {@const roleInfo = getRoleBadge(roleCodeVal, u.roleName)}
         <tr>
           <td><span class="username-tag">{u.username}</span></td>
-          <td class="font-bold">
-            <button
-              type="button"
-              class="user-name-link"
-              onclick={() => goto(`/identity/${u.id}`)}
-              title="Nhấn để xem chi tiết tài khoản này"
-            >
-              {u.fullName}
-            </button>
+          <td>
+            <div class="name-cell">
+              <button
+                type="button"
+                class="user-name-link"
+                onclick={() => goto(`/identity/${u.id}`)}
+                title="Nhấn để xem chi tiết tài khoản này"
+              >
+                {u.fullName}
+              </button>
+              <span class="job-title-sub">{formatJobTitle(u)}</span>
+            </div>
           </td>
-          <td class="text-muted">{u.email}</td>
-          <td>{formatDepartment(u)}</td>
+          <td>
+            <div class="contact-cell">
+              <span class="text-muted">{u.email || UI_CONSTANTS.EMPTY_PLACEHOLDER}</span>
+              {#if u.phone}
+                <span class="phone-sub font-mono">{u.phone}</span>
+              {/if}
+            </div>
+          </td>
+          <td>
+            <div class="dept-cell">
+              <span>{formatDepartment(u)}</span>
+              {#if u.teamName}
+                <span class="team-sub">{u.teamName}</span>
+              {/if}
+            </div>
+          </td>
           <td>
             <Badge variant={roleInfo.variant}>{roleInfo.label}</Badge>
           </td>
@@ -145,8 +184,6 @@
   </Table>
 </div>
 
-
-
 <style>
   .user-table-wrap {
     background: var(--pn-paper);
@@ -161,8 +198,19 @@
     color: var(--pn-ink);
   }
 
-  .font-bold {
-    font-weight: 600;
+  .name-cell,
+  .contact-cell,
+  .dept-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .job-title-sub,
+  .team-sub,
+  .phone-sub {
+    font-size: 12px;
+    color: var(--pn-ink-soft);
   }
 
   .font-mono {

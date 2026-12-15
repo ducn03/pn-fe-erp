@@ -80,6 +80,27 @@ export const ERP_MODULE_METAS: Record<string, SystemModuleMeta> = {
     label: 'Quản Trị Nhân Sự (HRM)',
     color: '#14B8A6',
     description: 'Hồ sơ nhân viên, hợp đồng lao động, tài chính và tuyển dụng'
+  },
+  MARKETING: {
+    code: 'MARKETING',
+    title: 'Marketing & Thiết Kế',
+    label: 'Marketing & Thiết Kế',
+    color: '#D97706',
+    description: 'Kênh nội dung Social Media, thiết kế thương hiệu và chiến dịch'
+  },
+  ECOMMERCE: {
+    code: 'ECOMMERCE',
+    title: 'Thương Mại Điện Tử',
+    label: 'Thương Mại Điện Tử',
+    color: '#EA580C',
+    description: 'Vận hành sàn Shopee, TikTok Shop, khuyến mãi và đơn hàng'
+  },
+  PROCUREMENT: {
+    code: 'PROCUREMENT',
+    title: 'Thu Mua & Nhà Cung Cấp',
+    label: 'Thu Mua & Nhà Cung Cấp',
+    color: '#0D9488',
+    description: 'Đề xuất mua hàng, đặt PO, làm việc nhà cung cấp nguyên liệu và bao bì'
   }
 };
 

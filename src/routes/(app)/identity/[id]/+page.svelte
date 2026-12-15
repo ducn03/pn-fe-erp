@@ -348,6 +348,79 @@
           </div>
         </div>
 
+        <!-- Job Title & Team -->
+        <div class="spec-row">
+          <div class="spec-label-col">
+            <span class="spec-label-text">Chức vụ & Nhóm</span>
+          </div>
+          <div class="spec-value-col">
+            <span class="spec-val-primary font-bold">
+              {targetUser.jobTitle || targetUser.roleName || 'Chưa cập nhật'}
+            </span>
+            {#if targetUser.teamName}
+              <span class="badge-dept-pill">{targetUser.teamName}</span>
+            {/if}
+          </div>
+        </div>
+
+        <!-- Direct Manager -->
+        <div class="spec-row">
+          <div class="spec-label-col">
+            <span class="spec-label-text">Quản lý trực tiếp</span>
+          </div>
+          <div class="spec-value-col">
+            <span class="spec-val-primary">
+              {targetUser.managerName || 'Báo cáo Ban Giám Đốc'}
+            </span>
+          </div>
+        </div>
+
+        <!-- Employment Type -->
+        <div class="spec-row">
+          <div class="spec-label-col">
+            <span class="spec-label-text">Loại hình công tác</span>
+          </div>
+          <div class="spec-value-col">
+            <span class="spec-val-primary">
+              {#if targetUser.employmentType === 'FULL_TIME'}
+                Toàn thời gian (Full-time)
+              {:else if targetUser.employmentType === 'PART_TIME'}
+                Bán thời gian (Part-time)
+              {:else if targetUser.employmentType === 'INTERN'}
+                Thực tập sinh (Intern)
+              {:else if targetUser.employmentType === 'SYSTEM'}
+                Tài khoản Hệ thống
+              {:else}
+                {targetUser.employmentType || 'Toàn thời gian (Full-time)'}
+              {/if}
+            </span>
+          </div>
+        </div>
+
+        <!-- Responsibilities -->
+        {#if targetUser.responsibilities}
+          <div class="spec-row">
+            <div class="spec-label-col">
+              <span class="spec-label-text">Nhiệm vụ chính</span>
+            </div>
+            <div class="spec-value-col">
+              <div class="spec-multiline-val">{targetUser.responsibilities}</div>
+            </div>
+          </div>
+        {/if}
+
+        <!-- Coordination -->
+        {#if targetUser.coordination}
+          <div class="spec-row">
+            <div class="spec-label-col">
+              <span class="spec-label-text">Phối hợp công việc</span>
+            </div>
+            <div class="spec-value-col">
+              <span class="spec-val-primary">{targetUser.coordination}</span>
+            </div>
+          </div>
+        {/if}
+
         <!-- Role -->
         <div class="spec-row">
           <div class="spec-label-col">
@@ -883,6 +956,13 @@
     display: flex;
     align-items: center;
     box-sizing: border-box;
+  }
+
+  .spec-multiline-val {
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--pn-ink, #2B2116);
+    white-space: pre-line;
   }
 
   .spec-label-text {

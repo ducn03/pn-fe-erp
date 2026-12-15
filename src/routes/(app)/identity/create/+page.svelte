@@ -20,14 +20,18 @@
     getDepartments,
     getRoles,
     getPermissions,
+    getOrgChart,
     type Department,
     type Role,
-    type Permission
+    type Permission,
+    type OrgMember
   } from '$features/company';
+  import { EmploymentType } from '$features/identity';
 
   let departments = $state<Department[]>([]);
   let roles = $state<Role[]>([]);
   let allPermissions = $state<Permission[]>([]);
+  let managerOptions = $state<OrgMember[]>([]);
   let loadingData = $state(true);
 
   // Form Fields
@@ -37,6 +41,12 @@
   let phone = $state('');
   let password = $state('password123');
   let selectedDepartmentId = $state<number | undefined>(undefined);
+  let selectedManagerId = $state<number | undefined>(undefined);
+  let jobTitle = $state('');
+  let teamName = $state('');
+  let employmentType = $state<string>(EmploymentType.FULL_TIME);
+  let responsibilities = $state('');
+  let coordination = $state('');
   let selectedRoleId = $state<number | undefined>(undefined);
   let selectedPermissionIds = $state<number[]>([]);
   let showCustomPermissions = $state(false);
@@ -92,17 +102,19 @@
   async function loadInitialData() {
     loadingData = true;
     try {
-      const [deptList, roleList, permList] = await Promise.all([
+      const [deptList, roleList, permList, orgList] = await Promise.all([
         getDepartments(),
         getRoles(),
-        getPermissions()
+        getPermissions(),
+        getOrgChart()
       ]);
       departments = deptList;
       roles = roleList;
       allPermissions = permList;
+      managerOptions = orgList;
 
       if (roleList.length > 0) {
-        const defaultRole = roleList.find((r) => r.code === 'ROLE_KHO') || roleList[0];
+        const defaultRole = roleList[roleList.length - 1];
         handleSelectRole(defaultRole.id);
       }
       if (departments.length > 0) {
@@ -214,6 +226,12 @@
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
         departmentId: selectedDepartmentId,
+        managerId: selectedManagerId,
+        jobTitle: jobTitle.trim() || undefined,
+        teamName: teamName.trim() || undefined,
+        employmentType: employmentType,
+        responsibilities: responsibilities.trim() || undefined,
+        coordination: coordination.trim() || undefined,
         roleId: selectedRoleId,
         permissionIds: selectedPermissionIds
       });
@@ -344,14 +362,82 @@
             </div>
           </div>
 
-          <!-- Phòng ban -->
+          <!-- Phòng ban & Quản lý trực tiếp -->
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="deptSelect" class="form-label">Phòng Ban Trực Thuộc</label>
+              <select id="deptSelect" class="form-select" bind:value={selectedDepartmentId}>
+                {#each departments as dept (dept.id)}
+                  <option value={dept.id}>{dept.name}</option>
+                {/each}
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="managerSelect" class="form-label">Quản Lý Trực Tiếp</label>
+              <select id="managerSelect" class="form-select" bind:value={selectedManagerId}>
+                <option value={undefined}>— Không (Cấp lãnh đạo) —</option>
+                {#each managerOptions as mgr (mgr.id)}
+                  <option value={mgr.id}>{mgr.fullName} ({mgr.jobTitle || mgr.roleName})</option>
+                {/each}
+              </select>
+            </div>
+          </div>
+
+          <!-- Chức vụ & Nhóm / Loại hình -->
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="jobTitleInput" class="form-label">Chức Vụ Chi Tiết</label>
+              <input
+                id="jobTitleInput"
+                type="text"
+                class="form-input"
+                bind:value={jobTitle}
+                placeholder="Ví dụ: Media Executive, QC & Fulfillment..."
+              />
+            </div>
+            <div class="form-group">
+              <label for="teamNameInput" class="form-label">Nhóm / Team</label>
+              <input
+                id="teamNameInput"
+                type="text"
+                class="form-input"
+                bind:value={teamName}
+                placeholder="Ví dụ: Social Media & Thiết kế, E-commerce..."
+              />
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="empTypeSelect" class="form-label">Loại Hình Công Tác</label>
+              <select id="empTypeSelect" class="form-select" bind:value={employmentType}>
+                <option value={EmploymentType.FULL_TIME}>Toàn thời gian (Full-time)</option>
+                <option value={EmploymentType.PART_TIME}>Bán thời gian (Part-time)</option>
+                <option value={EmploymentType.PROBATION}>Thử việc (Probation)</option>
+                <option value={EmploymentType.INTERN}>Thực tập sinh (Intern)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="coordInput" class="form-label">Phối Hợp Liên Phòng Ban</label>
+              <input
+                id="coordInput"
+                type="text"
+                class="form-input"
+                bind:value={coordination}
+                placeholder="Ví dụ: Báo cáo Hoàng Phúc; phối hợp Ecom..."
+              />
+            </div>
+          </div>
+
           <div class="form-group">
-            <label for="deptSelect" class="form-label">Phòng Ban / Phân Xưởng Trực Thuộc</label>
-            <select id="deptSelect" class="form-select" bind:value={selectedDepartmentId}>
-              {#each departments as dept (dept.id)}
-                <option value={dept.id}>{dept.name}</option>
-              {/each}
-            </select>
+            <label for="respInput" class="form-label">Nhiệm Vụ Chính (Việc Chính)</label>
+            <textarea
+              id="respInput"
+              class="form-input"
+              rows="3"
+              bind:value={responsibilities}
+              placeholder="Mô tả các đầu việc chính của nhân sự..."
+            ></textarea>
           </div>
         </div>
       </Card>

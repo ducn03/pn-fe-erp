@@ -38,16 +38,6 @@ export const ERP_NAV_SECTIONS: NavSection[] = [
     ]
   },
   {
-    heading: 'KHO & NGUYÊN LIỆU',
-    items: [
-      {
-        label: 'Kho hạt & Nguyên liệu',
-        href: '/kho',
-        permissions: ['INVENTORY_VIEW']
-      }
-    ]
-  },
-  {
     heading: 'HỆ THỐNG QUẢN TRỊ VIÊN',
     items: [
       {
@@ -71,7 +61,6 @@ export const ERP_NAV_SECTIONS: NavSection[] = [
 
 /**
  * Cấu hình tập trung tiêu đề trang (Title), mô tả (Subtitle) và đường dẫn phân cấp (Breadcrumbs)
- * Giúp quản lý đồng bộ Header Navigation tại một nơi duy nhất.
  */
 const APP_ROUTES: RouteDefinition[] = [
   {
@@ -86,21 +75,11 @@ const APP_ROUTES: RouteDefinition[] = [
   {
     match: (path) => path === '/company',
     title: 'Thông Tin Doanh Nghiệp & Cơ Cấu',
-    subtitle: 'Quản lý pháp nhân công ty, cơ cấu phòng ban và phân định vai trò nhiệm vụ',
+    subtitle: 'Quản lý pháp nhân công ty, sứ mệnh thương hiệu, sơ đồ tổ chức và phòng ban',
     breadcrumbs: () => [
       { label: 'Premier Nuts', href: '/' },
       { label: 'Doanh nghiệp' },
       { label: 'Thông tin Doanh nghiệp' }
-    ]
-  },
-  {
-    match: (path) => path === '/kho',
-    title: 'Kho Hạt & Nguyên Liệu',
-    subtitle: 'Quản lý chi tiết từng lô hạt, xuất xứ, hạn dùng và giá trị tồn kho',
-    breadcrumbs: () => [
-      { label: 'Premier Nuts', href: '/' },
-      { label: 'Kho & Nguyên liệu' },
-      { label: 'Kho hạt & Nguyên liệu' }
     ]
   },
   {
@@ -168,11 +147,6 @@ const APP_ROUTES: RouteDefinition[] = [
   }
 ];
 
-/**
- * Lấy siêu dữ liệu định tuyến (Route Meta: Title, Subtitle, Breadcrumbs) theo đường dẫn URL hiện tại
- * @param pathname Đường dẫn URL hiện tại (ví dụ: '/identity', '/identity/10', '/identity/create')
- * @param leafLabel Nhãn động cho cấp lá cuối cùng (ví dụ: tên nhân viên 'Nguyễn Văn A')
- */
 export function getRouteMeta(pathname: string, leafLabel?: string): RouteMeta {
   const cleanPath = pathname.replace(/\/$/, '') || '/';
   const found = APP_ROUTES.find((r) => r.match(cleanPath));
@@ -191,9 +165,6 @@ export function getRouteMeta(pathname: string, leafLabel?: string): RouteMeta {
   };
 }
 
-/**
- * Lấy danh sách Breadcrumbs theo đường dẫn URL hiện tại
- */
 export function getBreadcrumbs(pathname: string, leafLabel?: string): BreadcrumbItem[] {
   return getRouteMeta(pathname, leafLabel).breadcrumbs;
 }

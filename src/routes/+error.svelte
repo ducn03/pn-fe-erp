@@ -16,8 +16,8 @@
           tip: 'Vui lòng kiểm tra lại đường dẫn trên thanh địa chỉ hoặc sử dụng các liên kết điều hướng bên dưới.',
           actionPrimary: 'Về Bàn làm việc (Dashboard)',
           actionPrimaryHref: '/',
-          actionSecondary: 'Đến Kho hạt & Nguyên liệu',
-          actionSecondaryHref: '/kho'
+          actionSecondary: 'Thông tin Doanh nghiệp',
+          actionSecondaryHref: '/company'
         };
       case 403:
         return {
@@ -62,8 +62,8 @@
           tip: 'Vui lòng quay lại màn hình chính hoặc thử tải lại trang sau ít phút.',
           actionPrimary: 'Về Bàn làm việc',
           actionPrimaryHref: '/',
-          actionSecondary: 'Đến Kho hạt & Nguyên liệu',
-          actionSecondaryHref: '/kho'
+          actionSecondary: 'Thông tin Doanh nghiệp',
+          actionSecondaryHref: '/company'
         };
     }
   });
