@@ -4,7 +4,8 @@
  * Single Source of Truth: Quyền hạn (Permissions) và Vai trò (Roles) được giải mã
  * trực tiếp từ JWT Access Token & Backend Session, tuyệt đối không hardcode.
  */
-import { STORAGE_KEYS } from '../constants/storage.constants';
+import { APP_CONFIG, STORAGE_KEYS } from '../constants/storage.constants';
+import { CoreRoleCode, PermissionCode } from '../constants/common.constants';
 import { API_BASE_URL, ENDPOINTS } from '../api/endpoints';
 
 export interface AuthUser {
@@ -27,6 +28,20 @@ interface JwtPayload {
   exp?: number;
 }
 
+interface RefreshResponseEnvelope {
+  data?: {
+    accessToken?: string;
+    refreshToken?: string;
+    user?: {
+      userId: number | string;
+      username: string;
+      roles?: string[];
+      permissions?: string[];
+      companyId?: number;
+    };
+  };
+}
+
 /**
  * Giải mã an toàn claims từ JWT token (hỗ trợ UTF-8)
  */
@@ -44,7 +59,7 @@ function parseJwtPayload(token: string): JwtPayload | null {
         .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
         .join('')
     );
-    return JSON.parse(jsonPayload);
+    return JSON.parse(jsonPayload) as JwtPayload;
   } catch {
     return null;
   }
@@ -58,15 +73,13 @@ class AuthStore {
   // Quyền Quản trị viên tối cao (Super Admin / Admin)
   isAdmin = $derived(
     !!this.user?.roles?.some(
-      (r) => r === 'ROLE_ADMIN' || r === 'SUPER_ADMIN'
+      (r) => r === CoreRoleCode.ROLE_ADMIN || r === CoreRoleCode.SUPER_ADMIN
     )
   );
 
   // Cấp bậc Ban Giám Đốc (Director)
   isDirector = $derived(
-    !!this.user?.roles?.some(
-      (r) => r === 'ROLE_DIRECTOR'
-    )
+    !!this.user?.roles?.some((r) => r === CoreRoleCode.ROLE_DIRECTOR)
   );
 
   // Cấp bậc Lãnh đạo cấp cao (Admin hoặc Giám Đốc)
@@ -89,13 +102,12 @@ class AuthStore {
         let parsedUser: Partial<AuthUser> = {};
         if (savedUserStr) {
           try {
-            parsedUser = JSON.parse(savedUserStr);
+            parsedUser = JSON.parse(savedUserStr) as Partial<AuthUser>;
           } catch {
             parsedUser = {};
           }
         }
 
-        // Ưu tiên trích xuất roles và permissions trực tiếp từ JWT Token
         const roles = jwtPayload?.roles || parsedUser.roles || [];
         const permissions = jwtPayload?.permissions || parsedUser.permissions || [];
         const username = jwtPayload?.sub || parsedUser.username || '';
@@ -104,12 +116,12 @@ class AuthStore {
 
         this.user = {
           id: userId,
-          username: username,
+          username,
           fullName: parsedUser.fullName || username,
-          email: parsedUser.email || `${username}@premiernuts.vn`,
-          roles: roles,
-          permissions: permissions,
-          companyId: companyId
+          email: parsedUser.email || `${username}@${APP_CONFIG.EMAIL_DOMAIN}`,
+          roles,
+          permissions,
+          companyId
         };
       }
     } catch {
@@ -120,7 +132,6 @@ class AuthStore {
   setSession(token: string, user: AuthUser, refreshToken?: string) {
     this.token = token;
 
-    // Đồng bộ roles và permissions trực tiếp từ JWT payload
     const jwtPayload = parseJwtPayload(token);
     if (jwtPayload) {
       if (jwtPayload.roles && jwtPayload.roles.length > 0) {
@@ -168,10 +179,8 @@ class AuthStore {
     }
 
     try {
-      // 1. Xóa access token cũ
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
 
-      // 2. Gửi request cấp lại access token mới
       const res = await fetch(`${API_BASE_URL}${ENDPOINTS.IDENTITY.REFRESH}`, {
         method: 'POST',
         headers: {
@@ -186,15 +195,15 @@ class AuthStore {
         return false;
       }
 
-      const envelope = await res.json();
+      const envelope = (await res.json()) as RefreshResponseEnvelope;
       const resData = envelope.data;
-      if (resData && resData.accessToken) {
+      if (resData && resData.accessToken && resData.user) {
         const u = resData.user;
         const sessionUser: AuthUser = {
           id: u.userId,
           username: u.username,
           fullName: this.user?.fullName || u.username,
-          email: this.user?.email || `${u.username}@premiernuts.vn`,
+          email: this.user?.email || `${u.username}@${APP_CONFIG.EMAIL_DOMAIN}`,
           roles: u.roles || [],
           permissions: u.permissions || [],
           companyId: u.companyId
@@ -224,11 +233,10 @@ class AuthStore {
 
   /**
    * Kiểm tra quyền hạn chi tiết (Permission)
-   * 1. Admin luôn có toàn quyền hệ thống (return true).
-   * 2. Quyền được so khớp trực tiếp từ permissions giải mã từ JWT token / Backend session.
-   * Tuyệt đối không fallback vào bất kỳ mảng hardcode nào.
+   * 1. Admin luôn có toàn quyền hệ thống.
+   * 2. So khớp trực tiếp với danh sách permissions từ JWT/Backend.
    */
-  hasPermission(permission: string): boolean {
+  hasPermission(permission: PermissionCode | string): boolean {
     if (!this.user) {
       return false;
     }
@@ -237,7 +245,10 @@ class AuthStore {
     }
 
     if (this.user.permissions && this.user.permissions.length > 0) {
-      if (this.user.permissions.includes('*') || this.user.permissions.includes(permission)) {
+      if (
+        this.user.permissions.includes(PermissionCode.WILDCARD) ||
+        this.user.permissions.includes(permission)
+      ) {
         return true;
       }
     }
@@ -249,10 +260,13 @@ class AuthStore {
    * Kiểm tra quyền gán vai trò: CHỈ ADMIN MỚI ĐƯỢC GÁN VAI TRÒ ADMIN
    */
   canAssignRole(targetRoleCode: string): boolean {
-    if (targetRoleCode === 'ROLE_ADMIN' || targetRoleCode === 'SUPER_ADMIN') {
+    if (
+      targetRoleCode === CoreRoleCode.ROLE_ADMIN ||
+      targetRoleCode === CoreRoleCode.SUPER_ADMIN
+    ) {
       return this.isAdmin;
     }
-    return this.hasPermission('ROLE_ASSIGN') || this.isAdmin;
+    return this.hasPermission(PermissionCode.ROLE_ASSIGN) || this.isAdmin;
   }
 }
 

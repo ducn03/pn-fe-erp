@@ -4,7 +4,7 @@ export { HealthStatus };
 
 export interface HealthIndicator {
   status: HealthStatus | 'UNKNOWN';
-  details?: Record<string, any>;
+  details?: Record<string, unknown>;
 }
 
 export interface ServiceHealthData {
@@ -22,5 +22,5 @@ export interface ServiceHealthData {
     freeGb: number;
     usagePercent: number;
   };
-  components?: Record<string, any>;
+  components?: Record<string, HealthIndicator>;
 }

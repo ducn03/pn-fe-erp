@@ -1,9 +1,19 @@
-import { API_BASE_URL } from '$core/api';
+import { API_BASE_URL, ENDPOINTS } from '$core/api';
 import { HealthStatus } from '$core/constants';
-import type { ServiceHealthData } from './health.types';
+import type { HealthIndicator, ServiceHealthData } from './health.types';
 
-function parseDiskMetrics(disk: { total: number; free: number } | undefined) {
-  if (!disk) {
+interface ActuatorComponent {
+  status?: string;
+  details?: Record<string, unknown>;
+}
+
+interface ActuatorHealthPayload {
+  status?: string;
+  components?: Record<string, ActuatorComponent | undefined>;
+}
+
+function parseDiskMetrics(details: Record<string, unknown> | undefined) {
+  if (!details || typeof details.total !== 'number' || typeof details.free !== 'number') {
     return {
       totalGb: 0,
       freeGb: 0,
@@ -11,8 +21,8 @@ function parseDiskMetrics(disk: { total: number; free: number } | undefined) {
     };
   }
 
-  const totalGb = Math.round(disk.total / (1024 * 1024 * 1024));
-  const freeGb = Math.round(disk.free / (1024 * 1024 * 1024));
+  const totalGb = Math.round(details.total / (1024 * 1024 * 1024));
+  const freeGb = Math.round(details.free / (1024 * 1024 * 1024));
   let usagePercent = 0;
   if (totalGb > 0) {
     usagePercent = Math.round(((totalGb - freeGb) / totalGb) * 100);
@@ -32,79 +42,104 @@ function resolveServiceStatus(rawStatus: string | undefined): HealthStatus {
   return HealthStatus.DOWN;
 }
 
-export async function getGatewayHealth(): Promise<ServiceHealthData> {
+async function fetchActuatorHealth(
+  endpoint: string,
+  meta: { serviceId: string; name: string; port: number; includeDb?: boolean }
+): Promise<ServiceHealthData> {
   try {
-    const res = await fetch(`${API_BASE_URL}/actuator/health`);
-    const data = await res.json();
+    const res = await fetch(`${API_BASE_URL}${endpoint}`);
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = (await res.json()) as ActuatorHealthPayload;
     const diskMetrics = parseDiskMetrics(data.components?.diskSpace?.details);
 
-    return {
-      serviceId: 'pn-api-gateway',
-      name: 'Spring Cloud API Gateway',
-      port: 9000,
+    const result: ServiceHealthData = {
+      serviceId: meta.serviceId,
+      name: meta.name,
+      port: meta.port,
       status: resolveServiceStatus(data.status),
       diskSpace: diskMetrics,
-      components: data.components
+      components: data.components as Record<string, HealthIndicator> | undefined
     };
-  } catch (error) {
+
+    if (meta.includeDb) {
+      const db = data.components?.db;
+      let dbType = 'PostgreSQL';
+      if (typeof db?.details?.database === 'string') {
+        dbType = db.details.database;
+      }
+      let dbStatus = HealthStatus.UP;
+      if (db?.status) {
+        dbStatus = resolveServiceStatus(db.status);
+      }
+      result.database = {
+        type: dbType,
+        status: dbStatus
+      };
+    }
+
+    return result;
+  } catch {
     return {
-      serviceId: 'pn-api-gateway',
-      name: 'Spring Cloud API Gateway',
-      port: 9000,
+      serviceId: meta.serviceId,
+      name: meta.name,
+      port: meta.port,
       status: HealthStatus.DOWN
     };
   }
+}
+
+export async function getGatewayHealth(): Promise<ServiceHealthData> {
+  return await fetchActuatorHealth(ENDPOINTS.GATEWAY.HEALTH, {
+    serviceId: 'pn-api-gateway',
+    name: 'Spring Cloud API Gateway',
+    port: 9000
+  });
 }
 
 export async function getIdentityHealth(): Promise<ServiceHealthData> {
-  try {
-    let res: Response;
-    try {
-      res = await fetch(`${API_BASE_URL}/actuator/identity/health`);
-      if (!res.ok) {
-        throw new Error('Gateway route not ok');
-      }
-    } catch {
-      res = await fetch('http://localhost:9001/actuator/health');
-    }
+  return await fetchActuatorHealth(ENDPOINTS.GATEWAY.IDENTITY_HEALTH, {
+    serviceId: 'pn-identity',
+    name: 'Identity & Authentication Service',
+    port: 9001,
+    includeDb: true
+  });
+}
 
-    const data = await res.json();
-    const db = data.components?.db;
-    const diskMetrics = parseDiskMetrics(data.components?.diskSpace?.details);
+export async function getHrmHealth(): Promise<ServiceHealthData> {
+  return await fetchActuatorHealth(ENDPOINTS.GATEWAY.HRM_HEALTH, {
+    serviceId: 'pn-hrm',
+    name: 'HRM & Payroll Service',
+    port: 9002,
+    includeDb: true
+  });
+}
 
-    let dbType = 'PostgreSQL';
-    if (db?.details?.database) {
-      dbType = db.details.database;
-    }
+export async function getTicketHealth(): Promise<ServiceHealthData> {
+  return await fetchActuatorHealth(ENDPOINTS.GATEWAY.TICKET_HEALTH, {
+    serviceId: 'pn-ticket',
+    name: 'Task, File & Notification Service',
+    port: 9003,
+    includeDb: true
+  });
+}
 
-    let dbStatus = HealthStatus.UP;
-    if (db?.status) {
-      dbStatus = resolveServiceStatus(db.status);
-    }
-
-    return {
-      serviceId: 'pn-identity',
-      name: 'Identity & Authentication Service',
-      port: 9001,
-      status: resolveServiceStatus(data.status),
-      database: {
-        type: dbType,
-        status: dbStatus
-      },
-      diskSpace: diskMetrics,
-      components: data.components
-    };
-  } catch (error) {
-    return {
-      serviceId: 'pn-identity',
-      name: 'Identity & Authentication Service',
-      port: 9001,
-      status: HealthStatus.DOWN
-    };
-  }
+export async function getEcommerceHealth(): Promise<ServiceHealthData> {
+  return await fetchActuatorHealth(ENDPOINTS.GATEWAY.ECOMMERCE_HEALTH, {
+    serviceId: 'pn-ecommerce',
+    name: 'E-commerce Reconciliation & Invoice Service',
+    port: 9004,
+    includeDb: true
+  });
 }
 
 export async function getAllServicesHealth(): Promise<ServiceHealthData[]> {
-  const [gw, id] = await Promise.all([getGatewayHealth(), getIdentityHealth()]);
-  return [gw, id];
+  return await Promise.all([
+    getGatewayHealth(),
+    getIdentityHealth(),
+    getHrmHealth(),
+    getTicketHealth(),
+    getEcommerceHealth()
+  ]);
 }

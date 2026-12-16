@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { Table, Badge, Button, toast, BADGE_VARIANTS, type BadgeVariant } from '$ui';
+  import { Table, Badge, Button, toast, BUTTON_SIZES, BUTTON_VARIANTS } from '$ui';
   import { goto } from '$app/navigation';
-  import { DateHelper } from '$core/utils';
+  import { DateHelper, StringHelper } from '$core/utils';
   import { authStore } from '$core/stores';
-  import { UserStatus, UserRoleCode, type User, type UserRole } from '../identity.types';
-  import { UI_CONSTANTS } from '$core/constants';
+  import { PermissionCode, UI_CONSTANTS } from '$core/constants';
+  import type { User } from '../identity.types';
+  import { getRoleMeta, getUserStatusMeta } from '../identity.utils';
 
   interface Props {
     users: User[];
@@ -12,77 +13,24 @@
 
   let { users = $bindable() }: Props = $props();
 
-  function getUserStatusBadgeVariant(status: UserStatus | string): BadgeVariant {
-    if (status === UserStatus.ACTIVE) {
-      return BADGE_VARIANTS.SUCCESS;
-    }
-    if (status === UserStatus.INACTIVE) {
-      return BADGE_VARIANTS.NEUTRAL;
-    }
-    return BADGE_VARIANTS.ERROR;
-  }
-
-  function getUserStatusText(status: UserStatus | string): string {
-    if (status === UserStatus.ACTIVE) {
-      return 'Hoạt động';
-    }
-    if (status === UserStatus.INACTIVE) {
-      return 'Ngừng hoạt động';
-    }
-    return 'Đã khóa';
-  }
-
   function formatDepartment(u: User): string {
-    if (u.department) {
-      return u.department;
+    if (StringHelper.isNotBlank(u.department)) {
+      return StringHelper.trim(u.department);
     }
-    if (u.departmentName) {
-      return u.departmentName;
+    if (StringHelper.isNotBlank(u.departmentName)) {
+      return StringHelper.trim(u.departmentName);
     }
     return UI_CONSTANTS.EMPTY_PLACEHOLDER;
   }
 
   function formatJobTitle(u: User): string {
-    if (u.jobTitle && u.jobTitle.trim().length > 0) {
-      return u.jobTitle;
+    if (StringHelper.isNotBlank(u.jobTitle)) {
+      return StringHelper.trim(u.jobTitle);
     }
-    if (u.roleName && u.roleName.trim().length > 0) {
-      return u.roleName;
+    if (StringHelper.isNotBlank(u.roleName)) {
+      return StringHelper.trim(u.roleName);
     }
     return UI_CONSTANTS.EMPTY_PLACEHOLDER;
-  }
-
-  function getRoleBadge(roleCode: UserRole | undefined, roleName?: string): { label: string; variant: BadgeVariant } {
-    switch (roleCode) {
-      case 'SUPER_ADMIN':
-      case UserRoleCode.ROLE_ADMIN:
-        return { label: 'Quản Trị Viên', variant: BADGE_VARIANTS.PRIMARY };
-      case UserRoleCode.ROLE_DIRECTOR:
-        return { label: 'Ban Giám Đốc', variant: BADGE_VARIANTS.PRIMARY };
-      case UserRoleCode.ROLE_BRANCH_MANAGER:
-        return { label: 'Branch Manager', variant: BADGE_VARIANTS.WARNING };
-      case UserRoleCode.ROLE_MARKETING_MANAGER:
-        return { label: 'Marketing Manager', variant: BADGE_VARIANTS.WARNING };
-      case UserRoleCode.ROLE_KE_TOAN:
-        return { label: 'Kế Toán & Hành Chính', variant: BADGE_VARIANTS.NEUTRAL };
-      case UserRoleCode.ROLE_MEDIA_EXECUTIVE:
-        return { label: 'Media Executive', variant: BADGE_VARIANTS.SUCCESS };
-      case UserRoleCode.ROLE_ECOMMERCE_EXECUTIVE:
-        return { label: 'E-commerce Executive', variant: BADGE_VARIANTS.SUCCESS };
-      case UserRoleCode.ROLE_QC_FULFILLMENT:
-        return { label: 'QC & Fulfillment', variant: BADGE_VARIANTS.OUTLINE };
-      case UserRoleCode.ROLE_IT_DEVELOPER:
-        return { label: 'IT & Web Dev', variant: BADGE_VARIANTS.OUTLINE };
-      default: {
-        let fallbackRole = 'Nhân Viên';
-        if (roleName && roleName.trim().length > 0) {
-          fallbackRole = roleName;
-        } else if (roleCode) {
-          fallbackRole = roleCode;
-        }
-        return { label: fallbackRole, variant: BADGE_VARIANTS.NEUTRAL };
-      }
-    }
   }
 
   function handleRoleConfig(u: User) {
@@ -111,7 +59,8 @@
     <tbody>
       {#each users as u (u.id)}
         {@const roleCodeVal = u.roleCode || (u.roles && u.roles[0]) || u.role}
-        {@const roleInfo = getRoleBadge(roleCodeVal, u.roleName)}
+        {@const roleInfo = getRoleMeta(roleCodeVal, u.roleName)}
+        {@const statusInfo = getUserStatusMeta(u.status)}
         <tr>
           <td><span class="username-tag">{u.username}</span></td>
           <td>
@@ -147,25 +96,25 @@
             <Badge variant={roleInfo.variant}>{roleInfo.label}</Badge>
           </td>
           <td>
-            <Badge variant={getUserStatusBadgeVariant(u.status)}>
-              {getUserStatusText(u.status)}
+            <Badge variant={statusInfo.variant}>
+              {statusInfo.label}
             </Badge>
           </td>
           <td class="text-muted font-mono">{DateHelper.formatDate(u.createdAt)}</td>
           <td style="text-align: right;">
             <div class="actions-cell">
               <Button
-                size="sm"
-                variant="ghost"
+                size={BUTTON_SIZES.SM}
+                variant={BUTTON_VARIANTS.GHOST}
                 onclick={() => goto(`/identity/${u.id}`)}
                 title="Xem chi tiết hồ sơ tài khoản"
               >
                 Xem
               </Button>
-              {#if authStore.isAdmin && authStore.hasPermission('USER_MANAGE') && u.canManage !== false}
+              {#if authStore.hasPermission(PermissionCode.USER_MANAGE) && u.canManage !== false}
                 <Button
-                  size="sm"
-                  variant="outline"
+                  size={BUTTON_SIZES.SM}
+                  variant={BUTTON_VARIANTS.OUTLINE}
                   onclick={() => handleRoleConfig(u)}
                   title="Sửa thông tin & phân quyền"
                 >
@@ -244,7 +193,7 @@
   }
 
   .user-name-link:hover {
-    color: var(--pn-brand);
+    color: var(--pn-orange);
     text-decoration: underline;
   }
 

@@ -1,45 +1,52 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import {
     Button,
     Card,
-    Badge,
-    PageHeader,
-    Callout,
     StatCard,
-    Forbidden403,
-    toast
+    Table,
+    toast,
+    BUTTON_SIZES,
+    BUTTON_VARIANTS,
+    CARD_ACCENTS,
+    STAT_TRENDS
   } from '$ui';
-  import { goto } from '$app/navigation';
+  import { PermissionCode } from '$core/constants';
   import { authStore } from '$core/stores';
-  import { DateHelper } from '$core/utils';
-  import { getLoginLogs, type LoginLogItem } from '$features/identity';
+  import { DateHelper, getErrorMessage, StringHelper } from '$core/utils';
+  import { AccessDenied } from '$features/auth';
+  import { AppPageHeader } from '$features/navigation';
+  import {
+    getLoginLogs,
+    getUserInitials,
+    LoginLogStatus,
+    type LoginLogItem
+  } from '$features/identity';
 
-  // Constants
   const STATUS_FILTER = {
     ALL: 'ALL',
-    SUCCESS: 'SUCCESS',
-    FAILED: 'FAILED'
+    SUCCESS: LoginLogStatus.SUCCESS,
+    FAILED: LoginLogStatus.FAILED
   } as const;
 
   type StatusFilterType = (typeof STATUS_FILTER)[keyof typeof STATUS_FILTER];
 
-  let hasAccess = $derived(authStore.hasPermission('LOG_VIEW'));
+  let hasAccess = $derived(authStore.hasPermission(PermissionCode.LOG_VIEW));
   let logs = $state<LoginLogItem[]>([]);
   let totalElements = $state(0);
   let loading = $state(true);
 
-  // Filters state
   let selectedStatus = $state<StatusFilterType>(STATUS_FILTER.ALL);
   let searchKeyword = $state('');
   let currentPage = $state(1);
   const pageSize = 15;
 
-  // Stats computed from current logs
   let successCount = $state(0);
   let failedCount = $state(0);
   let abnormalRate = $state('0%');
 
   async function loadLogs(isManual = false) {
+    if (!hasAccess) return;
     loading = true;
     try {
       let statusParam: string | undefined = undefined;
@@ -47,10 +54,7 @@
         statusParam = selectedStatus;
       }
 
-      let keywordParam: string | undefined = undefined;
-      if (searchKeyword.trim().length > 0) {
-        keywordParam = searchKeyword.trim();
-      }
+      const keywordParam = StringHelper.trimToNull(searchKeyword) || undefined;
 
       const res = await getLoginLogs({
         page: currentPage,
@@ -62,11 +66,10 @@
       logs = res.items;
       totalElements = res.total;
 
-      // Calculate overview metrics
       let sc = 0;
       let fc = 0;
       for (const item of logs) {
-        if (item.status === 'SUCCESS') {
+        if (item.status === LoginLogStatus.SUCCESS) {
           sc += 1;
         } else {
           fc += 1;
@@ -85,8 +88,8 @@
       if (isManual) {
         toast.success('Đã làm mới dữ liệu nhật ký hệ thống!');
       }
-    } catch (err: any) {
-      toast.error('Lỗi khi tải nhật ký: ' + (err.message || 'Lỗi kết nối'));
+    } catch (err: unknown) {
+      toast.error('Lỗi khi tải nhật ký: ' + getErrorMessage(err, 'Lỗi kết nối'));
     } finally {
       loading = false;
     }
@@ -144,7 +147,7 @@
     return userAgent.slice(0, 32);
   }
 
-  $effect(() => {
+  onMount(() => {
     if (hasAccess) {
       loadLogs(false);
     }
@@ -155,55 +158,53 @@
   <title>Nhật Ký Truy Cập & Bất Thường | Premier Nuts ERP</title>
 </svelte:head>
 
-<PageHeader>
-  {#snippet actions()}
-    <Button variant="secondary" onclick={() => loadLogs(true)} disabled={loading}>
-      {#if loading}
-        Đang làm mới...
-      {:else}
-        Làm mới dữ liệu
-      {/if}
-    </Button>
-  {/snippet}
-</PageHeader>
-
 {#if !hasAccess}
-  <Forbidden403
+  <AccessDenied
     title="Quyền Truy Cập Bị Từ Chối"
     description="Màn hình theo dõi nhật ký truy cập và kiểm toán an toàn thông tin chỉ dành riêng cho tài khoản được cấp quyền xem nhật ký."
-    requiredPermission="LOG_VIEW"
+    requiredPermission={PermissionCode.LOG_VIEW}
   />
 {:else}
-  <!-- Stat Metrics -->
+  <AppPageHeader>
+    {#snippet actions()}
+      <Button variant={BUTTON_VARIANTS.SECONDARY} onclick={() => loadLogs(true)} disabled={loading}>
+        {#if loading}
+          Đang làm mới...
+        {:else}
+          Làm mới dữ liệu
+        {/if}
+      </Button>
+    {/snippet}
+  </AppPageHeader>
+
   <div class="stat-grid">
     <StatCard
       title="Tổng số lượt truy cập (Trang này)"
       value={logs.length}
-      trend="neutral"
+      trend={STAT_TRENDS.NEUTRAL}
       change="Tổng bản ghi login hiện tại"
     />
     <StatCard
       title="Đăng nhập Thành công"
       value={successCount}
-      trend="up"
+      trend={STAT_TRENDS.UP}
       change="Xác thực danh tính hợp lệ"
     />
     <StatCard
       title="Thất bại / Bất thường"
       value={failedCount}
-      trend="down"
+      trend={STAT_TRENDS.DOWN}
       change="Sai mật khẩu hoặc bị chặn"
     />
     <StatCard
       title="Tỷ lệ Bất thường"
       value={abnormalRate}
-      trend="neutral"
+      trend={STAT_TRENDS.NEUTRAL}
       change="Nguy cơ rủi ro an ninh"
     />
   </div>
 
-  <!-- Filter Toolbar -->
-  <Card accent="orange">
+  <Card accent={CARD_ACCENTS.ORANGE}>
     <div class="filter-bar">
       <div class="filter-field search-box">
         <label for="log-search-input">Tìm kiếm nhanh:</label>
@@ -236,18 +237,17 @@
       </div>
 
       <div class="filter-actions">
-        <Button variant="primary" size="sm" onclick={handleFilter}>
+        <Button variant={BUTTON_VARIANTS.PRIMARY} size={BUTTON_SIZES.SM} onclick={handleFilter}>
           Áp dụng
         </Button>
-        <Button variant="ghost" size="sm" onclick={handleReset}>
+        <Button variant={BUTTON_VARIANTS.GHOST} size={BUTTON_SIZES.SM} onclick={handleReset}>
           Làm sạch
         </Button>
       </div>
     </div>
   </Card>
 
-  <!-- Logs Table -->
-  <Card>
+  <Card style="margin-top: 20px;">
     <div class="table-header">
       <div>
         <h3 class="table-title">Chi tiết lịch sử đăng nhập</h3>
@@ -273,65 +273,62 @@
         <p class="empty-sub">Hãy thử thay đổi từ khóa hoặc bộ lọc trạng thái</p>
       </div>
     {:else}
-      <div class="table-responsive">
-        <table class="log-table">
-          <thead>
-            <tr>
-              <th style="width: 170px;">Thời Gian</th>
-              <th style="width: 180px;">Tài Khoản</th>
-              <th style="width: 140px;">Trạng Thái</th>
-              <th style="width: 150px;">Địa Chỉ IP</th>
-              <th style="width: 180px;">Thiết Bị / Trình Duyệt</th>
-              <th>Chi Tiết / Lý Do</th>
+      <Table striped={false} hover={true}>
+        <thead>
+          <tr>
+            <th style="width: 170px;">Thời Gian</th>
+            <th style="width: 180px;">Tài Khoản</th>
+            <th style="width: 140px;">Trạng Thái</th>
+            <th style="width: 150px;">Địa Chỉ IP</th>
+            <th style="width: 180px;">Thiết Bị / Trình Duyệt</th>
+            <th>Chi Tiết / Lý Do</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each logs as log (log.id)}
+            <tr class:row-abnormal={log.status !== LoginLogStatus.SUCCESS}>
+              <td class="col-time">
+                <span class="time-main">{DateHelper.formatDateTime(log.createdAt)}</span>
+              </td>
+              <td class="col-user">
+                <div class="user-chip">
+                  <span class="user-avatar-tiny">
+                    {getUserInitials(log.username)}
+                  </span>
+                  <span class="user-name-text">{log.username}</span>
+                </div>
+              </td>
+              <td class="col-status">
+                {#if log.status === LoginLogStatus.SUCCESS}
+                  <span class="status-badge success">
+                    <span class="dot"></span> Thành công
+                  </span>
+                {:else}
+                  <span class="status-badge failed">
+                    <span class="dot"></span> Bất thường / Lỗi
+                  </span>
+                {/if}
+              </td>
+              <td class="col-ip">
+                <code class="ip-code">{log.ipAddress || '127.0.0.1'}</code>
+              </td>
+              <td class="col-device">
+                <span class="device-text">{parseDevice(log.userAgent)}</span>
+              </td>
+              <td class="col-reason">
+                {#if log.status === LoginLogStatus.SUCCESS}
+                  <span class="reason-ok">Xác thực thành công</span>
+                {:else}
+                  <span class="reason-err">
+                    {log.failureReason || 'Sai mật khẩu hoặc tài khoản chưa kích hoạt'}
+                  </span>
+                {/if}
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {#each logs as log (log.id)}
-              <tr class:row-abnormal={log.status !== 'SUCCESS'}>
-                <td class="col-time">
-                  <span class="time-main">{DateHelper.formatDateTime(log.createdAt)}</span>
-                </td>
-                <td class="col-user">
-                  <div class="user-chip">
-                    <span class="user-avatar-tiny">
-                      {log.username.slice(0, 2).toUpperCase()}
-                    </span>
-                    <span class="user-name-text">{log.username}</span>
-                  </div>
-                </td>
-                <td class="col-status">
-                  {#if log.status === 'SUCCESS'}
-                    <span class="status-badge success">
-                      <span class="dot"></span> Thành công
-                    </span>
-                  {:else}
-                    <span class="status-badge failed">
-                      <span class="dot"></span> Bất thường / Lỗi
-                    </span>
-                  {/if}
-                </td>
-                <td class="col-ip">
-                  <code class="ip-code">{log.ipAddress || '127.0.0.1'}</code>
-                </td>
-                <td class="col-device">
-                  <span class="device-text">{parseDevice(log.userAgent)}</span>
-                </td>
-                <td class="col-reason">
-                  {#if log.status === 'SUCCESS'}
-                    <span class="reason-ok">Xác thực thành công</span>
-                  {:else}
-                    <span class="reason-err">
-                      {log.failureReason || 'Sai mật khẩu hoặc tài khoản chưa kích hoạt'}
-                    </span>
-                  {/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
+          {/each}
+        </tbody>
+      </Table>
 
-      <!-- Pagination -->
       <div class="pagination-footer">
         <div class="page-info">
           Hiển thị trang <strong>{currentPage}</strong> / {Math.ceil(totalElements / pageSize) || 1}
@@ -339,16 +336,16 @@
         </div>
         <div class="pagination-buttons">
           <Button
-            variant="secondary"
-            size="sm"
+            variant={BUTTON_VARIANTS.SECONDARY}
+            size={BUTTON_SIZES.SM}
             onclick={prevPage}
             disabled={currentPage <= 1 || loading}
           >
             ← Trang trước
           </Button>
           <Button
-            variant="secondary"
-            size="sm"
+            variant={BUTTON_VARIANTS.SECONDARY}
+            size={BUTTON_SIZES.SM}
             onclick={nextPage}
             disabled={currentPage >= Math.ceil(totalElements / pageSize) || loading}
           >
@@ -361,7 +358,6 @@
 {/if}
 
 <style>
-
   .stat-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
@@ -385,7 +381,7 @@
   .filter-field label {
     font-size: 12.5px;
     font-weight: 600;
-    color: var(--pn-ink-soft, #6B5D4F);
+    color: var(--pn-ink-soft);
   }
 
   .filter-field.search-box {
@@ -404,37 +400,38 @@
     left: 12px;
     font-size: 14px;
     pointer-events: none;
+    color: var(--pn-ink-soft);
   }
 
   .input-with-icon input {
     width: 100%;
     padding: 9px 12px 9px 36px;
-    border: 1.5px solid var(--pn-border, #E8DFD8);
+    border: 1.5px solid var(--pn-line);
     border-radius: 8px;
     font-size: 13.5px;
-    background: #FFF;
-    color: var(--pn-ink, #2B2116);
+    background: var(--pn-paper);
+    color: var(--pn-ink);
     outline: none;
     transition: border-color 0.2s ease;
   }
 
   .input-with-icon input:focus {
-    border-color: var(--pn-brand, #D96B27);
+    border-color: var(--pn-orange);
   }
 
   .filter-field select {
     padding: 9px 14px;
-    border: 1.5px solid var(--pn-border, #E8DFD8);
+    border: 1.5px solid var(--pn-line);
     border-radius: 8px;
     font-size: 13.5px;
-    background: #FFF;
-    color: var(--pn-ink, #2B2116);
+    background: var(--pn-paper);
+    color: var(--pn-ink);
     outline: none;
     min-width: 220px;
   }
 
   .filter-field select:focus {
-    border-color: var(--pn-brand, #D96B27);
+    border-color: var(--pn-orange);
   }
 
   .filter-actions {
@@ -457,18 +454,18 @@
     margin: 0 0 4px;
     font-size: 16.5px;
     font-weight: 700;
-    color: var(--pn-ink, #2B2116);
+    color: var(--pn-ink);
   }
 
   .table-sub {
     margin: 0;
     font-size: 13px;
-    color: var(--pn-ink-soft, #6B5D4F);
+    color: var(--pn-ink-soft);
   }
 
   .warning-pill {
     background: #FEE2E2;
-    color: #DC2626;
+    color: var(--pn-error);
     border: 1px solid #FCA5A5;
     padding: 6px 14px;
     border-radius: 20px;
@@ -479,7 +476,7 @@
   .table-state-box {
     padding: 48px;
     text-align: center;
-    color: var(--pn-ink-soft, #6B5D4F);
+    color: var(--pn-ink-soft);
   }
 
   .table-state-box.empty {
@@ -490,7 +487,7 @@
     font-size: 16px;
     font-weight: 600;
     margin: 0 0 4px;
-    color: var(--pn-ink, #2B2116);
+    color: var(--pn-ink);
   }
 
   .empty-sub {
@@ -501,8 +498,8 @@
   .spinner {
     width: 32px;
     height: 32px;
-    border: 3px solid rgba(217, 107, 39, 0.2);
-    border-top-color: var(--pn-brand, #D96B27);
+    border: 3px solid rgba(240, 130, 30, 0.2);
+    border-top-color: var(--pn-orange);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
     margin: 0 auto 14px;
@@ -514,58 +511,18 @@
     }
   }
 
-  .table-responsive {
-    overflow-x: auto;
-    border: 1px solid var(--pn-border, #E8DFD8);
-    border-radius: 8px;
-  }
-
-  .log-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13.5px;
-  }
-
-  .log-table th {
-    background: #FAF6F0;
-    color: var(--pn-ink-soft, #6B5D4F);
-    font-weight: 700;
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    padding: 12px 14px;
-    text-align: left;
-    border-bottom: 1.5px solid var(--pn-border, #E8DFD8);
-    white-space: nowrap;
-  }
-
-  .log-table td {
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--pn-border, #E8DFD8);
-    color: var(--pn-ink, #2B2116);
-    vertical-align: middle;
-  }
-
-  .log-table tr:last-child td {
-    border-bottom: none;
-  }
-
-  .log-table tr:hover {
-    background: #FCFAF7;
-  }
-
-  .log-table tr.row-abnormal {
+  :global(.pn-table tr.row-abnormal) {
     background: #FFF5F5;
   }
 
-  .log-table tr.row-abnormal:hover {
+  :global(.pn-table tr.row-abnormal:hover) {
     background: #FEE8E8;
   }
 
   .col-time .time-main {
     font-size: 13px;
     font-weight: 500;
-    color: var(--pn-ink, #2B2116);
+    color: var(--pn-ink);
   }
 
   .user-chip {
@@ -578,8 +535,8 @@
     width: 26px;
     height: 26px;
     border-radius: 50%;
-    background: #E8DFD8;
-    color: var(--pn-ink, #2B2116);
+    background: var(--pn-line);
+    color: var(--pn-ink);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -589,7 +546,7 @@
 
   .user-name-text {
     font-weight: 600;
-    color: var(--pn-ink, #2B2116);
+    color: var(--pn-ink);
   }
 
   .status-badge {
@@ -633,12 +590,12 @@
     border-radius: 4px;
     font-family: 'Consolas', 'Courier New', monospace;
     font-size: 12.5px;
-    color: var(--pn-ink, #2B2116);
+    color: var(--pn-ink);
   }
 
   .device-text {
     font-size: 12.5px;
-    color: var(--pn-ink-soft, #6B5D4F);
+    color: var(--pn-ink-soft);
   }
 
   .reason-ok {
@@ -663,7 +620,7 @@
 
   .page-info {
     font-size: 13px;
-    color: var(--pn-ink-soft, #6B5D4F);
+    color: var(--pn-ink-soft);
   }
 
   .pagination-buttons {

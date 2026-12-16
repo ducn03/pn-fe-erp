@@ -1,5 +1,6 @@
 /**
  * Type definitions for Premier UI components
+ * Pure UI contracts only — no ERP business/permission metadata.
  */
 
 export interface TabItem {
@@ -15,7 +16,6 @@ export interface NavItem {
   icon?: string;
   active?: boolean;
   badge?: string;
-  permissions?: string[];
 }
 
 export interface NavSection {
@@ -59,14 +59,6 @@ export const BADGE_VARIANTS = {
   OUTLINE: 'outline'
 } as const;
 export type BadgeVariant = typeof BADGE_VARIANTS[keyof typeof BADGE_VARIANTS];
-
-export const CALLOUT_VARIANTS = {
-  INFO: 'info',
-  SUCCESS: 'success',
-  WARNING: 'warning',
-  ERROR: 'error'
-} as const;
-export type CalloutVariant = typeof CALLOUT_VARIANTS[keyof typeof CALLOUT_VARIANTS];
 
 export const CARD_ACCENTS = {
   ORANGE: 'orange',

@@ -1,9 +1,13 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
-  import { Sidebar, Button, toast } from '$ui';
+  import { Sidebar, Button, toast, BUTTON_SIZES, BUTTON_VARIANTS, type NavSection } from '$ui';
+  import { APP_CONFIG } from '$core/constants';
   import { authStore } from '$core/stores';
+  import { logout } from '$features/auth';
+  import { getRoleMeta, getUserInitials } from '$features/identity';
   import { ERP_NAV_SECTIONS } from '$features/navigation';
+  import { NotificationBell } from '$features/notifications';
 
   let { children } = $props();
 
@@ -11,13 +15,15 @@
   let user = $derived(authStore.user);
 
   // Phân quyền điều hướng theo quyền hạn (Permission-based Navigation)
-  let allowedNavSections = $derived.by(() => {
+  let allowedNavSections = $derived.by((): NavSection[] => {
     return ERP_NAV_SECTIONS.map((sec) => ({
       heading: sec.heading,
-      items: sec.items.filter((item) => {
-        if (!item.permissions || item.permissions.length === 0) return true;
-        return item.permissions.some((perm) => authStore.hasPermission(perm));
-      })
+      items: sec.items
+        .filter((item) => {
+          if (!item.permissions || item.permissions.length === 0) return true;
+          return item.permissions.some((perm) => authStore.hasPermission(perm));
+        })
+        .map(({ label, href, icon, active, badge }) => ({ label, href, icon, active, badge }))
     })).filter((sec) => sec.items.length > 0);
   });
 
@@ -28,52 +34,22 @@
     }
   });
 
-  function handleLogout() {
-    authStore.logout();
+  async function handleLogout() {
+    await logout();
     toast.info('Đã đăng xuất khỏi hệ thống');
     goto('/login');
-  }
-
-  function getFriendlyRoleTitle(code?: string): string {
-    if (!code) return 'Nhân viên';
-    switch (code) {
-      case 'SUPER_ADMIN':
-      case 'ROLE_ADMIN':
-        return 'Quản Trị Viên';
-      case 'ROLE_DIRECTOR':
-        return 'Ban Giám Đốc';
-      case 'ROLE_BRANCH_MANAGER':
-        return 'Branch Manager';
-      case 'ROLE_MARKETING_MANAGER':
-        return 'Marketing Manager';
-      case 'ROLE_KE_TOAN':
-        return 'Kế Toán & Hành Chính';
-      case 'ROLE_MEDIA_EXECUTIVE':
-        return 'Media Executive';
-      case 'ROLE_ECOMMERCE_EXECUTIVE':
-        return 'E-commerce Executive';
-      case 'ROLE_QC_FULFILLMENT':
-        return 'QC & Fulfillment';
-      case 'ROLE_IT_DEVELOPER':
-        return 'IT & Web Developer';
-      default:
-        return code.replace('ROLE_', '');
-    }
   }
 </script>
 
 <div class="erp-layout">
-  <!-- Left Navigation Sidebar -->
   <Sidebar
-    brandName="PREMIER NUTS ERP"
+    brandName={APP_CONFIG.APP_NAME.toUpperCase()}
     logoText="PN"
     sections={allowedNavSections}
     {activeHref}
   />
 
-  <!-- Main Work Area -->
   <div class="erp-content-pane">
-    <!-- Top Global Header / User Bar -->
     <header class="top-header">
       <div class="top-header-inner">
         <div class="header-status">
@@ -83,15 +59,16 @@
 
         <div class="header-actions">
           {#if user}
+            <NotificationBell />
             <div class="user-info-box">
               <div class="user-avatar">
-                {(user.username || 'U').substring(0, 2).toUpperCase()}
+                {getUserInitials(user.fullName || user.username, 'PN')}
               </div>
               <div class="user-text">
                 <span class="user-name">{user.fullName || user.username}</span>
                 <span class="user-role">
                   {#if user.roles && user.roles.length > 0}
-                    {getFriendlyRoleTitle(user.roles[0])}
+                    {getRoleMeta(user.roles[0]).label}
                   {:else}
                     Nhân viên
                   {/if}
@@ -100,7 +77,7 @@
             </div>
           {/if}
 
-          <Button size="sm" variant="outline" onclick={handleLogout}>
+          <Button size={BUTTON_SIZES.SM} variant={BUTTON_VARIANTS.OUTLINE} onclick={handleLogout}>
             Đăng xuất
           </Button>
         </div>

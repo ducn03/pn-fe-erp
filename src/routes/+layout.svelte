@@ -1,5 +1,5 @@
 <script lang="ts">
-	import favicon from '#lib/assets/favicon.svg';
+	import favicon from '$lib/assets/favicon.svg';
 	import type { LayoutProps } from './$types';
 	import { ToastContainer } from '$ui';
 	import '$ui/theme.css';

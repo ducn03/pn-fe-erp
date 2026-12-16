@@ -1,4 +1,14 @@
-import type { NavSection, BreadcrumbItem } from '$ui/types';
+import type { NavItem, BreadcrumbItem } from '$ui/types';
+import { PermissionCode } from '$core/constants';
+
+export interface ErpNavItem extends NavItem {
+  permissions?: PermissionCode[];
+}
+
+export interface ErpNavSection {
+  heading?: string;
+  items: ErpNavItem[];
+}
 
 export interface RouteMeta {
   title: string;
@@ -17,14 +27,14 @@ export interface RouteDefinition {
  * Danh mục điều hướng Sidebar và phân quyền truy cập tính năng (Permission-based Navigation)
  * Nguồn dữ liệu duy nhất (Single Source of Truth) cho toàn bộ hệ thống Premier Nuts ERP.
  */
-export const ERP_NAV_SECTIONS: NavSection[] = [
+export const ERP_NAV_SECTIONS: ErpNavSection[] = [
   {
     heading: 'TỔNG QUAN',
     items: [
       {
         label: 'Bàn làm việc',
         href: '/',
-        permissions: ['DASHBOARD_VIEW', 'REPORT_VIEW']
+        permissions: [PermissionCode.DASHBOARD_VIEW, PermissionCode.REPORT_VIEW]
       }
     ]
   },
@@ -38,22 +48,37 @@ export const ERP_NAV_SECTIONS: NavSection[] = [
     ]
   },
   {
+    heading: 'VẬN HÀNH & CÔNG VIỆC',
+    items: [
+      {
+        label: 'Quản lý Công việc',
+        href: '/tasks',
+        permissions: [PermissionCode.TASK_VIEW]
+      },
+      {
+        label: 'Đối chiếu & Hóa đơn Sàn',
+        href: '/ecommerce',
+        permissions: [PermissionCode.ECOMMERCE_VIEW, PermissionCode.FINANCE_VIEW]
+      }
+    ]
+  },
+  {
     heading: 'HỆ THỐNG QUẢN TRỊ VIÊN',
     items: [
       {
         label: 'Quản lý Tài khoản',
         href: '/identity',
-        permissions: ['USER_VIEW', 'USER_MANAGE']
+        permissions: [PermissionCode.USER_VIEW, PermissionCode.USER_MANAGE]
       },
       {
         label: 'Nhật ký Truy cập',
         href: '/logs',
-        permissions: ['LOG_VIEW']
+        permissions: [PermissionCode.LOG_VIEW]
       },
       {
         label: 'Giám sát Hệ thống',
         href: '/health',
-        permissions: ['HEALTH_VIEW']
+        permissions: [PermissionCode.HEALTH_VIEW]
       }
     ]
   }
@@ -133,6 +158,36 @@ const APP_ROUTES: RouteDefinition[] = [
       { label: 'Premier Nuts', href: '/' },
       { label: 'Hệ thống' },
       { label: 'Nhật ký Truy cập' }
+    ]
+  },
+  {
+    match: (path) => path === '/tasks',
+    title: 'Quản Lý Công Việc & Giao Việc',
+    subtitle: 'Giao việc, theo dõi tiến độ thực hiện, nộp kết quả và phê duyệt trong đội ngũ Premier Nuts',
+    breadcrumbs: () => [
+      { label: 'Premier Nuts', href: '/' },
+      { label: 'Vận hành & Công việc' },
+      { label: 'Quản lý Công việc' }
+    ]
+  },
+  {
+    match: (path) => /^\/tasks\/[^/]+\/?$/.test(path),
+    title: 'Chi Tiết Công Việc',
+    subtitle: 'Theo dõi tiến độ, tải lên tệp kết quả, nghiệm thu và trao đổi trực tiếp',
+    breadcrumbs: (_path, leafLabel) => [
+      { label: 'Premier Nuts', href: '/' },
+      { label: 'Quản lý Công việc', href: '/tasks' },
+      { label: leafLabel || 'Chi tiết' }
+    ]
+  },
+  {
+    match: (path) => path === '/ecommerce',
+    title: 'Đối Chiếu & Lập Hóa Đơn Sàn TMĐT',
+    subtitle: 'Nhập 2 file Excel TikTok Shop định kỳ tuần/tháng, tự động đối chiếu chênh lệch và chuẩn bị dữ liệu lập hóa đơn',
+    breadcrumbs: () => [
+      { label: 'Premier Nuts', href: '/' },
+      { label: 'Thương mại điện tử' },
+      { label: 'Đối chiếu & Hóa đơn Sàn' }
     ]
   },
   {

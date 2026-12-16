@@ -101,6 +101,13 @@ export const ERP_MODULE_METAS: Record<string, SystemModuleMeta> = {
     label: 'Thu Mua & Nhà Cung Cấp',
     color: '#0D9488',
     description: 'Đề xuất mua hàng, đặt PO, làm việc nhà cung cấp nguyên liệu và bao bì'
+  },
+  TICKET: {
+    code: 'TICKET',
+    title: 'Quản Lý Công Việc & Ticket',
+    label: 'Quản Lý Công Việc & Ticket',
+    color: '#2563EB',
+    description: 'Giao việc, theo dõi tiến độ, nộp kết quả và nhận thông báo 2 chiều'
   }
 };
 

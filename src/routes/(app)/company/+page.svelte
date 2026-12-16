@@ -1,15 +1,22 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import {
-    PageHeader,
     Card,
     Badge,
     Button,
     Modal,
+    Tabs,
     toast,
+    BUTTON_VARIANTS,
     CARD_ACCENTS,
-    BADGE_VARIANTS
+    BADGE_VARIANTS,
+    type TabItem
   } from '$ui';
+  import { PermissionCode, UI_CONSTANTS } from '$core/constants';
   import { authStore } from '$core/stores';
+  import { getErrorMessage, StringHelper } from '$core/utils';
+  import { AppPageHeader } from '$features/navigation';
+  import { formatEmploymentType } from '$features/identity';
   import {
     getCompany,
     updateCompany,
@@ -24,7 +31,6 @@
     type CompanyResource,
     type OrgMember
   } from '$features/company';
-  import { UI_CONSTANTS } from '$core/constants';
 
   const COMPANY_TABS = {
     OVERVIEW: 'OVERVIEW',
@@ -33,9 +39,7 @@
     RESOURCES: 'RESOURCES'
   } as const;
 
-  type CompanyTab = (typeof COMPANY_TABS)[keyof typeof COMPANY_TABS];
-
-  let activeTab = $state<CompanyTab>(COMPANY_TABS.OVERVIEW);
+  let activeTab = $state<string>(COMPANY_TABS.OVERVIEW);
   let company = $state<Company | null>(null);
   let departments = $state<Department[]>([]);
   let roles = $state<Role[]>([]);
@@ -165,37 +169,28 @@
     return resources.filter((r) => r.category === COMPANY_RESOURCE_CATEGORY.CHANNEL);
   });
 
+  let tabItems = $derived<TabItem[]>([
+    { id: COMPANY_TABS.OVERVIEW, label: 'Hồ Sơ & Sứ Mệnh' },
+    { id: COMPANY_TABS.ORG_CHART, label: 'Sơ Đồ Nhân Sự', badge: orgMembers.length },
+    { id: COMPANY_TABS.STRUCTURE, label: `Phòng Ban (${departments.length}) & Vai Trò (${roles.length})` },
+    { id: COMPANY_TABS.RESOURCES, label: 'Tài Nguyên & Kênh', badge: resources.length }
+  ]);
+
   let coreValueLines = $derived.by(() => {
     if (!company || !company.coreValues) {
       return [];
     }
     return company.coreValues
       .split('\n')
-      .map((line) => line.replace(/^[•\-–]\s*/, '').trim())
+      .map((line) => StringHelper.trim(line.replace(/^[•\-–]\s*/, '')))
       .filter((line) => line.length > 0);
   });
 
   function formatField(value: string | null | undefined): string {
-    if (value && value.trim().length > 0) {
-      return value;
+    if (StringHelper.isNotBlank(value)) {
+      return StringHelper.trim(value);
     }
     return UI_CONSTANTS.EMPTY_PLACEHOLDER;
-  }
-
-  function formatEmploymentType(type?: string): string {
-    if (type === 'FULL_TIME') {
-      return 'Full-time';
-    }
-    if (type === 'PART_TIME') {
-      return 'Part-time';
-    }
-    if (type === 'INTERN') {
-      return 'Intern';
-    }
-    if (type === 'PROBATION') {
-      return 'Thử việc';
-    }
-    return 'Full-time';
   }
 
   function openEditCompanyModal() {
@@ -222,7 +217,7 @@
 
   async function handleSaveCompany() {
     formErrors = {};
-    if (!editForm.name.trim()) {
+    if (StringHelper.isBlank(editForm.name)) {
       formErrors.name = 'Tên công ty không được để trống';
     }
 
@@ -233,28 +228,24 @@
     isSubmitting = true;
     try {
       const updated = await updateCompany({
-        name: editForm.name.trim(),
-        slogan: editForm.slogan.trim(),
-        branchName: editForm.branchName.trim(),
-        taxCode: editForm.taxCode.trim(),
-        phone: editForm.phone.trim(),
-        email: editForm.email.trim(),
-        address: editForm.address.trim(),
-        website: editForm.website.trim(),
-        description: editForm.description.trim(),
-        vision: editForm.vision.trim(),
-        mission: editForm.mission.trim(),
-        coreValues: editForm.coreValues.trim()
+        name: StringHelper.trim(editForm.name),
+        slogan: StringHelper.trim(editForm.slogan),
+        branchName: StringHelper.trim(editForm.branchName),
+        taxCode: StringHelper.trim(editForm.taxCode),
+        phone: StringHelper.trim(editForm.phone),
+        email: StringHelper.trim(editForm.email),
+        address: StringHelper.trim(editForm.address),
+        website: StringHelper.trim(editForm.website),
+        description: StringHelper.trim(editForm.description),
+        vision: StringHelper.trim(editForm.vision),
+        mission: StringHelper.trim(editForm.mission),
+        coreValues: StringHelper.trim(editForm.coreValues)
       });
       company = updated;
       isEditModalOpen = false;
       toast.success('Cập nhật thông tin doanh nghiệp thành công!');
-    } catch (err: any) {
-      let errMsg = 'Lỗi kết nối';
-      if (err && err.message) {
-        errMsg = err.message;
-      }
-      toast.error('Lỗi khi cập nhật thông tin: ' + errMsg);
+    } catch (err: unknown) {
+      toast.error('Lỗi khi cập nhật thông tin: ' + getErrorMessage(err, 'Lỗi kết nối'));
     } finally {
       isSubmitting = false;
     }
@@ -278,18 +269,14 @@
       if (isManual) {
         toast.success('Đã cập nhật dữ liệu doanh nghiệp mới nhất!');
       }
-    } catch (err: any) {
-      let errDetail = 'Lỗi kết nối';
-      if (err && err.message) {
-        errDetail = err.message;
-      }
-      toast.error('Không thể tải dữ liệu doanh nghiệp: ' + errDetail);
+    } catch (err: unknown) {
+      toast.error('Không thể tải dữ liệu doanh nghiệp: ' + getErrorMessage(err, 'Lỗi kết nối'));
     } finally {
       loading = false;
     }
   }
 
-  $effect(() => {
+  onMount(() => {
     loadData(false);
   });
 </script>
@@ -298,54 +285,20 @@
   <title>Thông Tin Doanh Nghiệp | Premier Nuts ERP</title>
 </svelte:head>
 
-<PageHeader>
+<AppPageHeader>
   {#snippet actions()}
-    <Button variant="secondary" onclick={() => loadData(true)} disabled={loading}>
+    <Button variant={BUTTON_VARIANTS.SECONDARY} onclick={() => loadData(true)} disabled={loading}>
       {#if loading}Đang làm mới...{:else}Làm mới dữ liệu{/if}
     </Button>
-    {#if authStore.hasPermission('COMPANY_MANAGE')}
-      <Button variant="primary" onclick={openEditCompanyModal}>
+    {#if authStore.hasPermission(PermissionCode.COMPANY_MANAGE)}
+      <Button variant={BUTTON_VARIANTS.PRIMARY} onclick={openEditCompanyModal}>
         Chỉnh sửa thông tin
       </Button>
     {/if}
   {/snippet}
-</PageHeader>
+</AppPageHeader>
 
-<!-- Navigation Tabs -->
-<div class="company-tabs-bar">
-  <button
-    type="button"
-    class="company-tab-btn"
-    class:active={activeTab === COMPANY_TABS.OVERVIEW}
-    onclick={() => (activeTab = COMPANY_TABS.OVERVIEW)}
-  >
-    Hồ Sơ & Sứ Mệnh
-  </button>
-  <button
-    type="button"
-    class="company-tab-btn"
-    class:active={activeTab === COMPANY_TABS.ORG_CHART}
-    onclick={() => (activeTab = COMPANY_TABS.ORG_CHART)}
-  >
-    Sơ Đồ Nhân Sự ({orgMembers.length})
-  </button>
-  <button
-    type="button"
-    class="company-tab-btn"
-    class:active={activeTab === COMPANY_TABS.STRUCTURE}
-    onclick={() => (activeTab = COMPANY_TABS.STRUCTURE)}
-  >
-    Phòng Ban ({departments.length}) & Vai Trò ({roles.length})
-  </button>
-  <button
-    type="button"
-    class="company-tab-btn"
-    class:active={activeTab === COMPANY_TABS.RESOURCES}
-    onclick={() => (activeTab = COMPANY_TABS.RESOURCES)}
-  >
-    Tài Nguyên & Kênh ({resources.length})
-  </button>
-</div>
+<Tabs items={tabItems} bind:active={activeTab} />
 
 <!-- TAB 1: HỒ SƠ PHÁP NHÂN & SỨ MỆNH -->
 {#if activeTab === COMPANY_TABS.OVERVIEW}
@@ -938,10 +891,10 @@
     </div>
 
     {#snippet footer()}
-      <Button variant="secondary" onclick={() => (isEditModalOpen = false)} disabled={isSubmitting}>
+      <Button variant={BUTTON_VARIANTS.SECONDARY} onclick={() => (isEditModalOpen = false)} disabled={isSubmitting}>
         Hủy bỏ
       </Button>
-      <Button variant="primary" onclick={handleSaveCompany} disabled={isSubmitting}>
+      <Button variant={BUTTON_VARIANTS.PRIMARY} onclick={handleSaveCompany} disabled={isSubmitting}>
         {#if isSubmitting}Đang lưu...{:else}Lưu thay đổi{/if}
       </Button>
     {/snippet}
@@ -949,43 +902,6 @@
 {/if}
 
 <style>
-  .company-tabs-bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 22px;
-    border-bottom: 2px solid var(--pn-line, #EEE3D3);
-    overflow-x: auto;
-    overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .company-tab-btn {
-    background: transparent;
-    border: none;
-    padding: 10px 16px;
-    font-size: 13.5px;
-    font-weight: 600;
-    color: var(--pn-ink-soft, #6B5D4F);
-    cursor: pointer;
-    border-radius: 8px 8px 0 0;
-    border-bottom: 3px solid transparent;
-    white-space: nowrap;
-    transition: all 0.15s ease;
-  }
-
-  .company-tab-btn:hover {
-    color: var(--pn-orange, #F0821E);
-    background: rgba(240, 130, 30, 0.05);
-  }
-
-  .company-tab-btn.active {
-    color: var(--pn-orange, #F0821E);
-    border-bottom-color: var(--pn-orange, #F0821E);
-    font-weight: 700;
-    background: rgba(240, 130, 30, 0.08);
-  }
-
   .company-card-header {
     display: flex;
     justify-content: space-between;

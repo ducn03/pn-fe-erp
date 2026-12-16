@@ -1,30 +1,21 @@
-import { apiClient, type ApiEnvelope } from '$core/api';
-import { ENDPOINTS } from '$core/api';
+import { apiClient, ENDPOINTS } from '$core/api';
+import { APP_CONFIG } from '$core/constants';
 import { authStore, type AuthUser } from '$core/stores';
 import type { LoginRequest, LoginResponseData, UserPrincipalData } from './auth.types';
 
 export async function login(input: LoginRequest): Promise<LoginResponseData> {
-  const envelope = await apiClient.post<ApiEnvelope<LoginResponseData>>(
+  const resData = await apiClient.postData<LoginResponseData>(
     ENDPOINTS.IDENTITY.LOGIN,
     input
   );
 
-  const resData = envelope.data;
-
-  if (resData && resData.accessToken) {
+  if (resData && resData.accessToken && resData.user) {
     const user = resData.user;
-    let fullName = user.username;
-    if (user.username === 'admin') {
-      fullName = 'Quản Trị Viên Hệ Thống';
-    } else if (user.username === 'director') {
-      fullName = 'Đặng Thái Giám Đốc';
-    }
-
     const sessionUser: AuthUser = {
       id: user.userId,
       username: user.username,
-      fullName: fullName,
-      email: `${user.username}@premiernuts.vn`,
+      fullName: user.username,
+      email: `${user.username}@${APP_CONFIG.EMAIL_DOMAIN}`,
       roles: user.roles || [],
       permissions: user.permissions || [],
       companyId: user.companyId
@@ -37,8 +28,7 @@ export async function login(input: LoginRequest): Promise<LoginResponseData> {
 }
 
 export async function getCurrentUser(): Promise<UserPrincipalData> {
-  const envelope = await apiClient.get<ApiEnvelope<UserPrincipalData>>(ENDPOINTS.IDENTITY.ME);
-  return envelope.data;
+  return await apiClient.getData<UserPrincipalData>(ENDPOINTS.IDENTITY.ME);
 }
 
 export async function refreshSessionToken(): Promise<boolean> {
@@ -49,7 +39,7 @@ export async function logout(): Promise<void> {
   try {
     await apiClient.post(ENDPOINTS.IDENTITY.LOGOUT);
   } catch {
-    // ignore
+    // Best-effort server logout
   } finally {
     authStore.logout();
   }

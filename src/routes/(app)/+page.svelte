@@ -1,23 +1,27 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import {
     Button,
     Card,
-    PageHeader,
     Badge,
-    Forbidden403,
     toast,
     CARD_ACCENTS,
-    BADGE_VARIANTS
+    BADGE_VARIANTS,
+    BUTTON_VARIANTS
   } from '$ui';
-  import { StatCardsGrid, getDashboardStats } from '$features/dashboard';
-  import { getUsers, UserTable, type User } from '$features/identity';
+  import { PermissionCode } from '$core/constants';
   import { authStore } from '$core/stores';
+  import { getErrorMessage } from '$core/utils';
+  import { AccessDenied } from '$features/auth';
+  import { AppPageHeader } from '$features/navigation';
+  import { StatCardsGrid, getDashboardStats, type StatMetric } from '$features/dashboard';
+  import { getUsers, UserTable, type User } from '$features/identity';
 
   let hasAccess = $derived(
-    authStore.hasPermission('DASHBOARD_VIEW') ||
-    authStore.hasPermission('REPORT_VIEW')
+    authStore.hasPermission(PermissionCode.DASHBOARD_VIEW) ||
+    authStore.hasPermission(PermissionCode.REPORT_VIEW)
   );
-  let metrics = $state<any[]>([]);
+  let metrics = $state<StatMetric[]>([]);
   let recentUsers = $state<User[]>([]);
   let refreshing = $state(false);
 
@@ -36,13 +40,9 @@
       if (isManual) {
         toast.success('Đã cập nhật dữ liệu tổng quan mới nhất!');
       }
-    } catch (err: any) {
-      let errMsg = 'Lỗi kết nối';
-      if (err && err.message) {
-        errMsg = err.message;
-      }
+    } catch (err: unknown) {
       if (isManual) {
-        toast.error('Lỗi khi làm mới dữ liệu: ' + errMsg);
+        toast.error('Lỗi khi làm mới dữ liệu: ' + getErrorMessage(err, 'Lỗi kết nối'));
       }
     } finally {
       if (isManual) {
@@ -51,8 +51,7 @@
     }
   }
 
-  // Load initial data
-  $effect(() => {
+  onMount(() => {
     if (hasAccess) {
       loadDashboardData(false);
     }
@@ -64,16 +63,16 @@
 </svelte:head>
 
 {#if !hasAccess}
-  <Forbidden403
+  <AccessDenied
     title="Quyền Truy Cập Bị Từ Chối"
     description="Bạn không có quyền hạn truy cập Bàn làm việc tổng quan của hệ thống."
-    requiredPermission="DASHBOARD_VIEW"
+    requiredPermission={PermissionCode.DASHBOARD_VIEW}
   />
 {:else}
-  <PageHeader>
+  <AppPageHeader>
     {#snippet actions()}
       <Button
-        variant="secondary"
+        variant={BUTTON_VARIANTS.SECONDARY}
         onclick={() => loadDashboardData(true)}
         disabled={refreshing}
       >
@@ -84,14 +83,11 @@
         {/if}
       </Button>
     {/snippet}
-  </PageHeader>
+  </AppPageHeader>
 
-  <!-- 4 Real Metric Stat Cards -->
   <StatCardsGrid {metrics} />
 
-  <!-- Quick Modules Overview Grid -->
   <div class="modules-grid">
-    <!-- Module 1: Company -->
     <Card accent={CARD_ACCENTS.ORANGE}>
       <div class="module-card-body">
         <div class="module-badge-row">
@@ -109,7 +105,6 @@
       </div>
     </Card>
 
-    <!-- Module 2: Identity & Users -->
     <Card accent={CARD_ACCENTS.ORANGE}>
       <div class="module-card-body">
         <div class="module-badge-row">
@@ -127,7 +122,6 @@
       </div>
     </Card>
 
-    <!-- Module 3: Healthcheck -->
     <Card accent={CARD_ACCENTS.GREEN}>
       <div class="module-card-body">
         <div class="module-badge-row">
@@ -135,33 +129,32 @@
         </div>
         <h3 class="module-title">Giám Sát Hệ Thống</h3>
         <p class="module-desc">
-          Kiểm tra trạng thái thời gian thực của API Gateway, Identity và cơ sở dữ liệu PostgreSQL.
+          Kiểm tra trạng thái thời gian thực của API Gateway, Identity, HRM và cơ sở dữ liệu PostgreSQL.
         </p>
-      <div class="module-footer">
-        <a href="/health" class="module-action-link">
-          Kiểm tra kết nối &rarr;
-        </a>
+        <div class="module-footer">
+          <a href="/health" class="module-action-link">
+            Kiểm tra kết nối &rarr;
+          </a>
+        </div>
       </div>
+    </Card>
+  </div>
+
+  <Card accent={CARD_ACCENTS.ORANGE} style="margin-top: 24px;">
+    <div class="users-section">
+      <div class="section-header">
+        <div>
+          <h3 class="section-title">Nhân sự hệ thống gần đây</h3>
+          <p class="text-muted">Danh sách tài khoản nhân viên được cấp phát trong hệ thống</p>
+        </div>
+        <div class="header-actions">
+          <a href="/identity" class="view-all-link">Xem tất cả người dùng &rarr;</a>
+        </div>
+      </div>
+
+      <UserTable users={recentUsers} />
     </div>
   </Card>
-</div>
-
-<!-- Main Card: Recent Users Table (Dữ liệu thật 100% từ PostgreSQL) -->
-<Card accent={CARD_ACCENTS.ORANGE} style="margin-top: 24px;">
-  <div class="users-section">
-    <div class="section-header">
-      <div>
-        <h3 class="section-title">Nhân sự hệ thống gần đây</h3>
-        <p class="text-muted">Danh sách tài khoản nhân viên được cấp phát trong hệ thống</p>
-      </div>
-      <div class="header-actions">
-        <a href="/identity" class="view-all-link">Xem tất cả người dùng &rarr;</a>
-      </div>
-    </div>
-
-    <UserTable users={recentUsers} />
-  </div>
-</Card>
 {/if}
 
 <style>

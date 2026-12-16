@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { Button } from '$ui';
+  import { Button, BUTTON_VARIANTS } from '$ui';
 
   let status = $derived(page.status);
   let message = $derived(page.error?.message || '');
@@ -112,21 +112,21 @@
       <!-- Action Buttons (No emojis/icons) -->
       <div class="error-actions">
         <Button
-          variant="primary"
+          variant={BUTTON_VARIANTS.PRIMARY}
           onclick={() => handleAction(errorInfo.actionPrimaryHref)}
         >
           {errorInfo.actionPrimary}
         </Button>
 
         <Button
-          variant="secondary"
+          variant={BUTTON_VARIANTS.SECONDARY}
           onclick={() => handleAction(errorInfo.actionSecondaryHref)}
         >
           {errorInfo.actionSecondary}
         </Button>
 
         <Button
-          variant="ghost"
+          variant={BUTTON_VARIANTS.GHOST}
           onclick={() => { if (typeof window !== 'undefined') window.history.back(); }}
         >
           Quay lại trang trước

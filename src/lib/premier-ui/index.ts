@@ -1,6 +1,8 @@
 /**
  * Premier UI - Enterprise Component Library for Premier Nuts ERP
  * Powered by Svelte 5 (Runes) & Premier Nuts Design System
+ *
+ * STRICT PURITY RULE: Zero imports from $core, $features, or $app.
  */
 
 // Styles
@@ -15,7 +17,6 @@ export { default as Select } from './components/Select.svelte';
 export { default as Table } from './components/Table.svelte';
 export { default as Modal } from './components/Modal.svelte';
 export { default as ToastContainer } from './components/ToastContainer.svelte';
-export { default as Callout } from './components/Callout.svelte';
 export { default as Tabs } from './components/Tabs.svelte';
 export { default as Sidebar } from './components/Sidebar.svelte';
 export { default as PageHeader } from './components/PageHeader.svelte';
@@ -24,5 +25,6 @@ export { default as Forbidden403 } from './components/Forbidden403.svelte';
 
 // Stores & Utilities
 export { toast } from './toast.svelte';
+
 // Types & Interfaces
 export * from './types';

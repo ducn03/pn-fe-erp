@@ -18,14 +18,16 @@ export default defineConfig({
 			adapter: adapter()
 		})
 	],
+	server: {
+		host: true,
+		port: 5173
+	},
 	resolve: {
 		alias: {
+			$lib: path.resolve('./src/lib'),
 			$core: path.resolve('./src/lib/core'),
-			'#core': path.resolve('./src/lib/core'),
 			$ui: path.resolve('./src/lib/premier-ui'),
-			'#ui': path.resolve('./src/lib/premier-ui'),
-			$features: path.resolve('./src/lib/features'),
-			'#features': path.resolve('./src/lib/features')
+			$features: path.resolve('./src/lib/features')
 		}
 	}
 });

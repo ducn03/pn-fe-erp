@@ -4,6 +4,11 @@ export enum UserStatus {
   LOCKED = 'LOCKED'
 }
 
+export enum LoginLogStatus {
+  SUCCESS = 'SUCCESS',
+  FAILED = 'FAILED'
+}
+
 export enum EmploymentType {
   FULL_TIME = 'FULL_TIME',
   PART_TIME = 'PART_TIME',
@@ -13,6 +18,7 @@ export enum EmploymentType {
 }
 
 export enum UserRoleCode {
+  SUPER_ADMIN = 'SUPER_ADMIN',
   ROLE_ADMIN = 'ROLE_ADMIN',
   ROLE_DIRECTOR = 'ROLE_DIRECTOR',
   ROLE_BRANCH_MANAGER = 'ROLE_BRANCH_MANAGER',
@@ -35,7 +41,7 @@ export interface User {
   avatarUrl?: string;
   departmentId?: number;
   departmentName?: string;
-  department?: string; // Compatibility alias
+  department?: string;
   managerId?: number;
   managerName?: string;
   jobTitle?: string;
@@ -51,7 +57,7 @@ export interface User {
   roleLevel?: number;
   canManage?: boolean;
   roles?: string[];
-  role?: string; // Primary role compatibility
+  role?: string;
   roleIds?: number[];
   permissionIds?: number[];
   permissions?: string[];
@@ -115,7 +121,7 @@ export interface LoginLogItem {
   ipAddress?: string;
   userAgent?: string;
   failureReason?: string;
-  status: 'SUCCESS' | 'FAILED' | string;
+  status: LoginLogStatus | string;
   createdAt: string;
 }
 
@@ -125,4 +131,9 @@ export interface LogSearchParams {
   keyword?: string;
   page?: number;
   size?: number;
+}
+
+export interface LoginLogListResult {
+  items: LoginLogItem[];
+  total: number;
 }

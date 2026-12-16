@@ -1,25 +1,32 @@
 <script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
   import {
-    PageHeader,
     Card,
     Badge,
     Button,
-    Forbidden403,
     toast,
-    BADGE_VARIANTS,
-    type BadgeVariant
+    BUTTON_SIZES,
+    BUTTON_VARIANTS,
+    CARD_ACCENTS
   } from '$ui';
   import { goto } from '$app/navigation';
+  import { APP_CONFIG, PermissionCode } from '$core/constants';
   import { authStore } from '$core/stores';
-  import { DateHelper } from '$core/utils';
+  import { DateHelper, getErrorMessage, StringHelper } from '$core/utils';
+  import { AccessDenied } from '$features/auth';
+  import { AppPageHeader } from '$features/navigation';
   import {
+    formatEmploymentType,
     getUserById,
     getModuleMeta,
-    type User,
-    UserStatus
+    getUserInitials,
+    getUserStatusMeta,
+    type User
   } from '$features/identity';
   import {
+    getCompany,
     getPermissions,
+    type Company,
     type Permission
   } from '$features/company';
 
@@ -30,28 +37,28 @@
   let { data }: { data: PageData } = $props();
 
   let targetUser = $state<User | null>(null);
+  let company = $state<Company | null>(null);
   let allPermissions = $state<Permission[]>([]);
   let loading = $state(true);
   let searchPermText = $state('');
   let showOnlyGranted = $state(true);
   let copiedField = $state<string | null>(null);
+  let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
   let hasAccess = $derived(
-    authStore.hasPermission('USER_VIEW') || authStore.hasPermission('USER_MANAGE') || authStore.isAdmin
+    authStore.hasPermission(PermissionCode.USER_VIEW) ||
+    authStore.hasPermission(PermissionCode.USER_MANAGE) ||
+    authStore.isAdmin
   );
 
-  let userInitials = $derived.by(() => {
-    if (!targetUser?.fullName) {
-      return 'PN';
+  let pageTitle = $derived.by(() => {
+    if (targetUser) {
+      return `${targetUser.fullName} (@${targetUser.username}) | ${APP_CONFIG.APP_NAME}`;
     }
-    const words = targetUser.fullName.trim().split(/\s+/).filter(Boolean);
-    if (words.length === 1) {
-      return words[0].substring(0, 2).toUpperCase();
-    }
-    const first = words[0][0];
-    const last = words[words.length - 1][0];
-    return (first + last).toUpperCase();
+    return `Hồ Sơ Nhân Sự | ${APP_CONFIG.APP_NAME}`;
   });
+
+  let userInitials = $derived(getUserInitials(targetUser?.fullName));
 
   let userPermissionCodes = $derived.by(() => {
     if (!targetUser) return new Set<string>();
@@ -69,7 +76,7 @@
     if (userPermissionIdSet.has(p.id)) {
       return true;
     }
-    if (userPermissionCodes.has(p.code) || userPermissionCodes.has('*')) {
+    if (userPermissionCodes.has(p.code) || userPermissionCodes.has(PermissionCode.WILDCARD)) {
       return true;
     }
     return false;
@@ -80,7 +87,7 @@
   });
 
   let groupedPermissions = $derived.by(() => {
-    const q = searchPermText.trim().toLowerCase();
+    const q = StringHelper.toLowerCase(StringHelper.trim(searchPermText));
     const groups: Record<string, { moduleKey: string; perms: Permission[]; activeCount: number }> = {};
 
     for (const p of allPermissions) {
@@ -90,16 +97,16 @@
       }
 
       if (q) {
-        const matchCode = p.code.toLowerCase().includes(q);
-        const matchName = (p.name || '').toLowerCase().includes(q);
-        const matchDesc = (p.description || '').toLowerCase().includes(q);
-        const matchModule = (p.module || '').toLowerCase().includes(q);
+        const matchCode = StringHelper.toLowerCase(p.code).includes(q);
+        const matchName = StringHelper.toLowerCase(p.name).includes(q);
+        const matchDesc = StringHelper.toLowerCase(p.description).includes(q);
+        const matchModule = StringHelper.toLowerCase(p.module).includes(q);
         if (!matchCode && !matchName && !matchDesc && !matchModule) {
           continue;
         }
       }
 
-      const mod = p.module || 'KHAC';
+      const mod = p.module || 'OTHER';
       if (!groups[mod]) {
         groups[mod] = { moduleKey: mod, perms: [], activeCount: 0 };
       }
@@ -130,14 +137,18 @@
     }
   }
 
-  function getStatusBadge(status?: string): { label: string; variant: BadgeVariant } {
-    if (status === UserStatus.ACTIVE || status === 'ACTIVE') {
-      return { label: 'Đang hoạt động', variant: BADGE_VARIANTS.SUCCESS };
+  function formatDateOrFallback(value: string | undefined, fallback: string): string {
+    if (!value) {
+      return fallback;
     }
-    if (status === UserStatus.LOCKED || status === 'LOCKED') {
-      return { label: 'Tài khoản bị khóa', variant: BADGE_VARIANTS.ERROR };
+    return DateHelper.formatDateTime(value);
+  }
+
+  function getCopyButtonLabel(fieldName: string): string {
+    if (copiedField === fieldName) {
+      return 'Đã chép';
     }
-    return { label: 'Không hoạt động', variant: BADGE_VARIANTS.NEUTRAL };
+    return 'Sao chép';
   }
 
   async function copyToClipboard(text: string, fieldName: string) {
@@ -145,7 +156,10 @@
       await navigator.clipboard.writeText(text);
       copiedField = fieldName;
       toast.success(`Đã sao chép ${fieldName} vào bộ nhớ tạm!`);
-      setTimeout(() => {
+      if (copiedTimer) {
+        clearTimeout(copiedTimer);
+      }
+      copiedTimer = setTimeout(() => {
         if (copiedField === fieldName) {
           copiedField = null;
         }
@@ -158,37 +172,44 @@
   async function loadUserDetail() {
     loading = true;
     try {
-      const [u, perms] = await Promise.all([
+      const [u, perms, comp] = await Promise.all([
         getUserById(data.userId),
-        getPermissions()
+        getPermissions(),
+        getCompany().catch(() => null)
       ]);
       targetUser = u;
       allPermissions = perms;
-    } catch (err: any) {
-      toast.error('Lỗi khi tải thông tin hồ sơ: ' + (err.message || 'Lỗi mạng'));
+      company = comp;
+    } catch (err: unknown) {
+      toast.error('Lỗi khi tải thông tin hồ sơ: ' + getErrorMessage(err, 'Lỗi mạng'));
     } finally {
       loading = false;
     }
   }
 
-  $effect(() => {
+  onMount(() => {
     if (hasAccess && data.userId) {
       loadUserDetail();
+    }
+  });
+
+  onDestroy(() => {
+    if (copiedTimer) {
+      clearTimeout(copiedTimer);
+      copiedTimer = null;
     }
   });
 </script>
 
 <svelte:head>
-  <title>
-    {targetUser ? `${targetUser.fullName} (@${targetUser.username})` : 'Hồ Sơ Nhân Sự'} | Premier Nuts ERP
-  </title>
+  <title>{pageTitle}</title>
 </svelte:head>
 
 {#if !hasAccess}
-  <Forbidden403
+  <AccessDenied
     title="Quyền Truy Cập Bị Từ Chối"
     description="Bạn không có quyền hạn tra cứu chi tiết thông tin hồ sơ nhân sự."
-    requiredPermission="USER_VIEW"
+    requiredPermission={PermissionCode.USER_VIEW}
   />
 {:else if loading}
   <div class="loading-state-wrap">
@@ -197,36 +218,35 @@
   </div>
 {:else if !targetUser}
   <div class="not-found-wrap">
-    <Card accent="orange">
+    <Card accent={CARD_ACCENTS.ORANGE}>
       <div class="empty-detail-box">
         <h3>Không tìm thấy tài khoản người dùng</h3>
         <p class="text-muted">Tài khoản này có thể đã bị xóa hoặc mã định danh ID không hợp lệ.</p>
-        <Button variant="primary" onclick={() => goto('/identity')}>
+        <Button variant={BUTTON_VARIANTS.PRIMARY} onclick={() => goto('/identity')}>
           Quay lại danh sách người dùng
         </Button>
       </div>
     </Card>
   </div>
 {:else}
-  {@const statusInfo = getStatusBadge(targetUser.status)}
-  <!-- Chỉ duy nhất Admin mới được phép chỉnh sửa tài khoản -->
-  {@const canEdit = authStore.isAdmin && targetUser.canManage !== false}
+  {@const statusInfo = getUserStatusMeta(targetUser.status)}
+  {@const canEdit = authStore.hasPermission(PermissionCode.USER_MANAGE) && targetUser.canManage !== false}
 
-  <PageHeader
+  <AppPageHeader
     leafLabel={targetUser.fullName}
     subtitle={`Thông tin định danh, chức vụ công tác và quyền hạn hệ thống của ${targetUser.fullName}`}
   >
     {#snippet actions()}
-      <Button variant="secondary" onclick={() => goto('/identity')}>
+      <Button variant={BUTTON_VARIANTS.SECONDARY} onclick={() => goto('/identity')}>
         ← Quay lại danh sách
       </Button>
       {#if canEdit}
-        <Button variant="primary" onclick={() => goto(`/identity/${targetUser?.id}/edit`)}>
+        <Button variant={BUTTON_VARIANTS.PRIMARY} onclick={() => goto(`/identity/${targetUser?.id}/edit`)}>
           Chỉnh sửa & Phân quyền
         </Button>
       {/if}
     {/snippet}
-  </PageHeader>
+  </AppPageHeader>
 
   <!-- 1. Profile Hero Banner -->
   <div class="profile-hero-card">
@@ -269,7 +289,7 @@
   <!-- 2. HÀNG 2: THÔNG TIN & CHỨC DANH CÙNG LINE VỚI NHẬT KÝ HỆ THỐNG -->
   <div class="profile-same-line-grid">
     <!-- Cột trái: Thông Tin Tài Khoản & Chức Danh -->
-    <Card accent="orange">
+    <Card accent={CARD_ACCENTS.ORANGE}>
       <div class="spec-card-top">
         <div class="spec-header-title-box">
           <h3 class="spec-main-title">Thông Tin Tài Khoản & Chức Danh</h3>
@@ -295,7 +315,7 @@
                 class="btn-copy-chip"
                 onclick={() => copyToClipboard(targetUser?.email || '', 'Email')}
               >
-                {copiedField === 'Email' ? 'Đã chép' : 'Sao chép'}
+                {getCopyButtonLabel('Email')}
               </button>
             {/if}
           </div>
@@ -316,7 +336,7 @@
                 class="btn-copy-chip"
                 onclick={() => copyToClipboard(targetUser?.phone || '', 'SĐT')}
               >
-                {copiedField === 'SĐT' ? 'Đã chép' : 'Sao chép'}
+                {getCopyButtonLabel('SĐT')}
               </button>
             {:else}
               <span class="text-placeholder">Chưa thiết lập</span>
@@ -331,7 +351,7 @@
           </div>
           <div class="spec-value-col">
             <span class="spec-val-primary">
-              Công Ty Cổ Phần Nông Sản Premier Nuts
+              {company?.name || APP_CONFIG.COMPANY_NAME}
             </span>
           </div>
         </div>
@@ -382,17 +402,7 @@
           </div>
           <div class="spec-value-col">
             <span class="spec-val-primary">
-              {#if targetUser.employmentType === 'FULL_TIME'}
-                Toàn thời gian (Full-time)
-              {:else if targetUser.employmentType === 'PART_TIME'}
-                Bán thời gian (Part-time)
-              {:else if targetUser.employmentType === 'INTERN'}
-                Thực tập sinh (Intern)
-              {:else if targetUser.employmentType === 'SYSTEM'}
-                Tài khoản Hệ thống
-              {:else}
-                {targetUser.employmentType || 'Toàn thời gian (Full-time)'}
-              {/if}
+              {formatEmploymentType(targetUser.employmentType)}
             </span>
           </div>
         </div>
@@ -467,7 +477,7 @@
     </Card>
 
     <!-- Cột phải: Nhật Ký & Dữ Liệu Hệ Thống CÙNG LINE (Không dùng icon emoji) -->
-    <Card accent="green">
+    <Card accent={CARD_ACCENTS.GREEN}>
       <div class="spec-card-top">
         <div class="spec-header-title-box">
           <h3 class="spec-main-title">Nhật Ký & Dữ Liệu Hệ Thống</h3>
@@ -497,7 +507,7 @@
           </div>
           <div class="spec-value-col">
             <span class="spec-val-primary font-mono">
-              {targetUser.createdAt ? DateHelper.formatDateTime(targetUser.createdAt) : 'Chưa ghi nhận'}
+              {formatDateOrFallback(targetUser.createdAt, 'Chưa ghi nhận')}
             </span>
           </div>
         </div>
@@ -509,7 +519,7 @@
           </div>
           <div class="spec-value-col">
             <span class="spec-val-primary font-mono">
-              {targetUser.updatedAt ? DateHelper.formatDateTime(targetUser.updatedAt) : 'Chưa ghi nhận'}
+              {formatDateOrFallback(targetUser.updatedAt, 'Chưa ghi nhận')}
             </span>
           </div>
         </div>
@@ -521,7 +531,7 @@
           </div>
           <div class="spec-value-col">
             <span class="spec-val-primary font-mono">
-              {targetUser.lastLoginAt ? DateHelper.formatDateTime(targetUser.lastLoginAt) : 'Chưa đăng nhập'}
+              {formatDateOrFallback(targetUser.lastLoginAt, 'Chưa đăng nhập')}
             </span>
           </div>
         </div>
@@ -565,7 +575,7 @@
 
   <!-- 3. HÀNG 3: MA TRẬN QUYỀN HẠN HỆ THỐNG ĐỂ HẲN XUỐNG DƯỚI TOÀN KHỔ -->
   <div class="permissions-bottom-section">
-    <Card accent="orange">
+    <Card accent={CARD_ACCENTS.ORANGE}>
       <div class="matrix-header-box">
         <div>
           <h3 class="spec-main-title">Ma Trận Quyền Hạn Truy Cập Hệ Thống</h3>
@@ -671,7 +681,7 @@
         {:else}
           <div class="empty-matrix-search">
             <p>Không tìm thấy quyền hạn nào khớp với từ khóa "<strong>{searchPermText}</strong>".</p>
-            <Button size="sm" variant="secondary" onclick={() => (searchPermText = '')}>
+            <Button size={BUTTON_SIZES.SM} variant={BUTTON_VARIANTS.SECONDARY} onclick={() => (searchPermText = '')}>
               Xóa bộ lọc tìm kiếm
             </Button>
           </div>
@@ -695,7 +705,7 @@
     width: 44px;
     height: 44px;
     border: 3.5px solid rgba(217, 107, 39, 0.2);
-    border-top-color: var(--pn-brand, #D96B27);
+    border-top-color: var(--pn-orange);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
   }
@@ -729,7 +739,7 @@
   /* 1. Profile Hero Card */
   .profile-hero-card {
     background: linear-gradient(135deg, #FFFFFF 0%, #FBF9F7 100%);
-    border: 1.5px solid var(--pn-border, #E8DFD8);
+    border: 1.5px solid var(--pn-line);
     border-radius: 14px;
     padding: 22px 26px;
     margin-bottom: 20px;
@@ -808,7 +818,7 @@
 
   .role-pill {
     background: rgba(217, 107, 39, 0.1);
-    color: var(--pn-brand, #D96B27);
+    color: var(--pn-orange);
   }
 
   .dept-pill {
@@ -827,7 +837,7 @@
     flex-direction: column;
     align-items: flex-end;
     background: #FFFFFF;
-    border: 1px solid var(--pn-border, #E8DFD8);
+    border: 1px solid var(--pn-line);
     border-radius: 8px;
     padding: 8px 14px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02);
@@ -845,7 +855,7 @@
   }
 
   .text-brand {
-    color: var(--pn-brand, #D96B27);
+    color: var(--pn-orange);
   }
 
   .text-green {
@@ -873,7 +883,7 @@
     align-items: flex-start;
     margin-bottom: 14px;
     padding-bottom: 12px;
-    border-bottom: 1.5px solid var(--pn-border, #E8DFD8);
+    border-bottom: 1.5px solid var(--pn-line);
   }
 
   .spec-header-title-box {
@@ -898,7 +908,7 @@
   .spec-tag {
     font-size: 10.5px;
     font-weight: 800;
-    color: var(--pn-brand, #D96B27);
+    color: var(--pn-orange);
     background: rgba(217, 107, 39, 0.08);
     padding: 3px 8px;
     border-radius: 4px;
@@ -919,7 +929,7 @@
   .spec-table {
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--pn-border, #E8DFD8);
+    border: 1px solid var(--pn-line);
     border-radius: 8px;
     overflow: hidden;
     background: #FFFFFF;
@@ -928,7 +938,7 @@
   .spec-row {
     display: flex;
     align-items: center;
-    border-bottom: 1px solid var(--pn-border, #E8DFD8);
+    border-bottom: 1px solid var(--pn-line);
     min-height: 46px;
     transition: background 0.12s ease;
   }
@@ -951,7 +961,7 @@
     min-width: 155px;
     padding: 10px 14px;
     background: #F8F5F1;
-    border-right: 1px solid var(--pn-border, #E8DFD8);
+    border-right: 1px solid var(--pn-line);
     align-self: stretch;
     display: flex;
     align-items: center;
@@ -1012,7 +1022,7 @@
 
   .btn-copy-chip {
     background: #FFFFFF;
-    border: 1px solid var(--pn-border, #E8DFD8);
+    border: 1px solid var(--pn-line);
     border-radius: 4px;
     padding: 3px 8px;
     font-size: 11px;
@@ -1025,8 +1035,8 @@
 
   .btn-copy-chip:hover {
     background: rgba(217, 107, 39, 0.08);
-    border-color: var(--pn-brand, #D96B27);
-    color: var(--pn-brand, #D96B27);
+    border-color: var(--pn-orange);
+    color: var(--pn-orange);
   }
 
   .badge-dept-pill {
@@ -1046,7 +1056,7 @@
     border-radius: 6px;
     font-size: 12px;
     font-weight: 700;
-    color: var(--pn-brand, #D96B27);
+    color: var(--pn-orange);
     background: rgba(217, 107, 39, 0.1);
     border: 1px solid rgba(217, 107, 39, 0.25);
   }
@@ -1129,7 +1139,7 @@
     background: #FDFBF9;
     padding: 10px 12px;
     border-radius: 8px;
-    border: 1px solid var(--pn-border, #E8DFD8);
+    border: 1px solid var(--pn-line);
   }
 
   .search-input-wrap {
@@ -1142,7 +1152,7 @@
     width: 100%;
     padding: 8px 32px 8px 12px;
     font-size: 13px;
-    border: 1px solid var(--pn-border, #E8DFD8);
+    border: 1px solid var(--pn-line);
     border-radius: 6px;
     background: #FFFFFF;
     color: var(--pn-ink, #2B2116);
@@ -1152,7 +1162,7 @@
   }
 
   .search-perm-input:focus {
-    border-color: var(--pn-brand, #D96B27);
+    border-color: var(--pn-orange);
   }
 
   .clear-search-btn {
@@ -1178,7 +1188,7 @@
     padding: 6px 12px;
     font-size: 12.5px;
     font-weight: 600;
-    border: 1px solid var(--pn-border, #E8DFD8);
+    border: 1px solid var(--pn-line);
     background: #FFFFFF;
     color: var(--pn-ink-soft, #6B5D4F);
     border-radius: 6px;
@@ -1187,14 +1197,14 @@
   }
 
   .filter-btn:hover {
-    color: var(--pn-brand, #D96B27);
-    border-color: var(--pn-brand, #D96B27);
+    color: var(--pn-orange);
+    border-color: var(--pn-orange);
   }
 
   .filter-btn.active {
-    background: var(--pn-brand, #D96B27);
+    background: var(--pn-orange);
     color: #FFFFFF;
-    border-color: var(--pn-brand, #D96B27);
+    border-color: var(--pn-orange);
   }
 
   /* Module Group Cards */
@@ -1205,7 +1215,7 @@
   }
 
   .module-group-card {
-    border: 1px solid var(--pn-border, #E8DFD8);
+    border: 1px solid var(--pn-line);
     border-left: 4px solid var(--mod-color, #D96B27);
     border-radius: 10px;
     padding: 16px;
@@ -1278,7 +1288,7 @@
   }
 
   .perm-chip-item {
-    border: 1px solid var(--pn-border, #E8DFD8);
+    border: 1px solid var(--pn-line);
     border-radius: 8px;
     padding: 10px 12px;
     display: flex;

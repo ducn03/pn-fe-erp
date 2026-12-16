@@ -1,14 +1,14 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { APP_CONFIG, PermissionCode } from '$core/constants';
   import { authStore } from '$core/stores';
-  import { StringHelper } from '$core/utils';
+  import { getErrorMessage, StringHelper } from '$core/utils';
   import { login } from '$features/auth';
-  import { Button, toast } from '$ui';
+  import { Button, toast, BUTTON_SIZES, BUTTON_VARIANTS } from '$ui';
 
   let username = $state('');
   let password = $state('');
   let showPassword = $state(false);
-  let rememberMe = $state(true);
   let loading = $state(false);
 
   let passwordInputType = $derived.by(() => {
@@ -24,10 +24,17 @@
   let formError = $state('');
 
   function getPostLoginRedirect(): string {
-    if (authStore.isAdminOrDirector || authStore.hasPermission('DASHBOARD_VIEW') || authStore.hasPermission('REPORT_VIEW')) {
+    if (
+      authStore.isAdminOrDirector ||
+      authStore.hasPermission(PermissionCode.DASHBOARD_VIEW) ||
+      authStore.hasPermission(PermissionCode.REPORT_VIEW)
+    ) {
       return '/';
     }
-    if (authStore.hasPermission('USER_VIEW') || authStore.hasPermission('USER_MANAGE')) {
+    if (
+      authStore.hasPermission(PermissionCode.USER_VIEW) ||
+      authStore.hasPermission(PermissionCode.USER_MANAGE)
+    ) {
       return '/identity';
     }
     return '/company';
@@ -91,8 +98,8 @@
 
       toast.success(`Đăng nhập thành công! Xin chào ${data.user.username}`);
       await goto(getPostLoginRedirect());
-    } catch (err: any) {
-      const msg = err.message || 'Tài khoản hoặc mật khẩu không chính xác';
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err, 'Tài khoản hoặc mật khẩu không chính xác');
       formError = msg;
       usernameError = ' ';
       passwordError = msg;
@@ -148,7 +155,7 @@
           autocomplete="username"
           disabled={loading}
         />
-        {#if usernameError && usernameError.trim().length > 0}
+        {#if StringHelper.isNotBlank(usernameError)}
           <div class="field-error-msg">
             <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
               <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
@@ -189,7 +196,7 @@
           autocomplete="current-password"
           disabled={loading}
         />
-        {#if passwordError && passwordError.trim().length > 0}
+        {#if StringHelper.isNotBlank(passwordError)}
           <div class="field-error-msg">
             <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
               <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
@@ -199,16 +206,8 @@
         {/if}
       </div>
 
-      <!-- Remember & Forgot -->
-      <div class="form-row-between">
-        <label class="checkbox-label">
-          <input
-            type="checkbox"
-            bind:checked={rememberMe}
-            class="checkbox-input"
-          />
-          <span>Ghi nhớ đăng nhập</span>
-        </label>
+      <!-- Forgot Password -->
+      <div class="form-row-end">
         <button
           type="button"
           class="link-forgot"
@@ -221,8 +220,8 @@
 
       <!-- Submit Button -->
       <Button
-        variant="primary"
-        size="md"
+        variant={BUTTON_VARIANTS.PRIMARY}
+        size={BUTTON_SIZES.MD}
         type="submit"
         disabled={loading}
         {loading}
@@ -234,7 +233,7 @@
 
     <!-- Footer -->
     <div class="login-footer">
-      <p class="copyright">© 2026 Premier Nuts Co., Ltd. Tất cả quyền được bảo lưu.</p>
+      <p class="copyright">{APP_CONFIG.COPYRIGHT}</p>
     </div>
   </div>
 </div>
@@ -423,28 +422,12 @@
     flex-shrink: 0;
   }
 
-  /* Checkbox & Forgot */
-  .form-row-between {
+  /* Forgot link row */
+  .form-row-end {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-end;
     align-items: center;
     font-size: 13px;
-  }
-
-  .checkbox-label {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--pn-ink-soft, #6B5D4F);
-    cursor: pointer;
-    user-select: none;
-  }
-
-  .checkbox-input {
-    width: 15px;
-    height: 15px;
-    accent-color: var(--pn-orange, #F0821E);
-    cursor: pointer;
   }
 
   .link-forgot {

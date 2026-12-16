@@ -1,9 +1,11 @@
+import type { StatTrend } from '$ui';
+
 export interface StatMetric {
   id: string;
   title: string;
   value: string;
   change: string;
-  trend: 'up' | 'down' | 'neutral';
+  trend: StatTrend;
 }
 
 export interface ServiceHealth {

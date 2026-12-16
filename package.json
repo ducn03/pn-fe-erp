@@ -20,15 +20,5 @@
 		"svelte-check": "^4.6.0",
 		"typescript": "^6.0.3",
 		"vite": "^8.3.0"
-	},
-	"imports": {
-		"#core": "./src/lib/core/index.ts",
-		"#core/*": "./src/lib/core/*",
-		"#ui": "./src/lib/premier-ui/index.ts",
-		"#ui/*": "./src/lib/premier-ui/*",
-		"#features": "./src/lib/features/index.ts",
-		"#features/*": "./src/lib/features/*",
-		"#lib": "./src/lib/index.ts",
-		"#lib/*": "./src/lib/*"
 	}
 }

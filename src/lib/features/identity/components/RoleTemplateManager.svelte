@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { Card, Badge, Button, toast, CARD_ACCENTS, BADGE_VARIANTS } from '$ui';
+  import { onMount } from 'svelte';
+  import { Card, Button, toast, BUTTON_VARIANTS, CARD_ACCENTS } from '$ui';
+  import { getErrorMessage } from '$core/utils';
   import {
     getRoles,
     getPermissions,
@@ -7,8 +9,7 @@
     type Role,
     type Permission
   } from '$features/company';
-  import { authStore } from '$core/stores';
-  import { getModuleMeta } from '$features/identity';
+  import PermissionMatrix from './PermissionMatrix.svelte';
 
   let roles = $state<Role[]>([]);
   let permissions = $state<Permission[]>([]);
@@ -17,24 +18,8 @@
   let currentPermissionIds = $state<number[]>([]);
   let isSaving = $state(false);
 
-  let availableRoles = $derived(roles);
-
   let selectedRole = $derived.by(() => {
-    return availableRoles.find((r) => r.id === selectedRoleId) || null;
-  });
-
-  let availablePermissions = $derived(permissions);
-
-  let groupedPermissions = $derived.by(() => {
-    const groups: Record<string, Permission[]> = {};
-    for (const p of availablePermissions) {
-      const mod = p.module || 'KHAC';
-      if (!groups[mod]) {
-        groups[mod] = [];
-      }
-      groups[mod].push(p);
-    }
-    return groups;
+    return roles.find((r) => r.id === selectedRoleId) || null;
   });
 
   async function loadData() {
@@ -49,38 +34,20 @@
       if (roleList.length > 0) {
         selectRole(roleList[0]);
       }
-    } catch (err: any) {
-      toast.error('Lỗi khi nạp dữ liệu vai trò: ' + (err.message || 'Lỗi mạng'));
+    } catch (err: unknown) {
+      toast.error('Lỗi khi nạp dữ liệu vai trò: ' + getErrorMessage(err, 'Lỗi mạng'));
     } finally {
       loading = false;
     }
   }
 
-  $effect(() => {
+  onMount(() => {
     loadData();
   });
 
   function selectRole(r: Role) {
     selectedRoleId = r.id;
     currentPermissionIds = [...(r.permissionIds || [])];
-  }
-
-  function togglePermission(pId: number) {
-    if (currentPermissionIds.includes(pId)) {
-      currentPermissionIds = currentPermissionIds.filter((id) => id !== pId);
-    } else {
-      currentPermissionIds = [...currentPermissionIds, pId];
-    }
-  }
-
-  function toggleAllInModule(modPerms: Permission[]) {
-    const ids = modPerms.map((p) => p.id);
-    const allChecked = ids.every((id) => currentPermissionIds.includes(id));
-    if (allChecked) {
-      currentPermissionIds = currentPermissionIds.filter((id) => !ids.includes(id));
-    } else {
-      currentPermissionIds = Array.from(new Set([...currentPermissionIds, ...ids]));
-    }
   }
 
   async function handleSaveRoleTemplate() {
@@ -91,9 +58,8 @@
     try {
       const updated = await updateRolePermissions(selectedRoleId, currentPermissionIds);
       if (!updated || !updated.id) {
-        throw new Error('Hệ thống có lỗi, vui lòng liên hệ quản trị viên hoặc hệ thống đang bảo trì, vui lòng quay lại sau ít phút nữa.');
+        throw new Error('Không nhận được phản hồi hợp lệ từ máy chủ.');
       }
-      // Cập nhật lại trong mảng roles
       roles = roles.map((r) => {
         if (r.id === updated.id) {
           return {
@@ -105,12 +71,8 @@
         return r;
       });
       toast.success(`Đã lưu khuôn mẫu quyền cho vai trò "${selectedRole.name}" thành công!`);
-    } catch (err: any) {
-      let errMsg = 'Hệ thống có lỗi, vui lòng liên hệ quản trị viên hoặc hệ thống đang bảo trì, vui lòng quay lại sau ít phút nữa.';
-      if (err && err.message) {
-        errMsg = err.message;
-      }
-      toast.error(errMsg);
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Không thể lưu khuôn mẫu quyền.'));
     } finally {
       isSaving = false;
     }
@@ -118,7 +80,6 @@
 </script>
 
 <div class="template-manager-layout">
-  <!-- Cột Trái: Danh sách vai trò -->
   <div class="roles-sidebar">
     <div class="sidebar-header">
       <h4 class="sidebar-title">Danh Sách Vai Trò Mẫu</h4>
@@ -129,25 +90,21 @@
       <div class="loading-box">Đang tải vai trò...</div>
     {:else}
       <div class="roles-list">
-        {#each availableRoles as r (r.id)}
-          <!-- svelte-ignore a11y_click_events_have_key_events -->
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div
+        {#each roles as r (r.id)}
+          <button
+            type="button"
             class="role-item-btn"
             class:active={selectedRoleId === r.id}
             onclick={() => selectRole(r)}
           >
-            <div class="role-btn-top">
-              <span class="role-btn-name">{r.name}</span>
-            </div>
-            <div class="role-btn-count">{r.permissionIds?.length || 0} quyền hạn mặc định</div>
-          </div>
+            <span class="role-btn-name">{r.name}</span>
+            <span class="role-btn-count">{r.permissionIds?.length || 0} quyền hạn mặc định</span>
+          </button>
         {/each}
       </div>
     {/if}
   </div>
 
-  <!-- Cột Phải: Ma trận điều chỉnh quyền cho vai trò được chọn -->
   <div class="permissions-content">
     {#if selectedRole}
       <Card accent={CARD_ACCENTS.ORANGE}>
@@ -158,7 +115,7 @@
           </div>
 
           <Button
-            variant="primary"
+            variant={BUTTON_VARIANTS.PRIMARY}
             onclick={handleSaveRoleTemplate}
             disabled={isSaving}
           >
@@ -166,60 +123,15 @@
           </Button>
         </div>
 
-        <div class="stats-bar">
-          <span>Khuôn mẫu đang kích hoạt: <strong>{currentPermissionIds.length}</strong> / {availablePermissions.length} quyền hệ thống</span>
-        </div>
-
-        <div class="modules-stack">
-          {#each Object.entries(groupedPermissions) as [modKey, modPerms] (modKey)}
-            {@const meta = getModuleMeta(modKey)}
-            <div class="module-card">
-              <div class="module-card-header">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <span class="color-dot" style="background-color: {meta.color};"></span>
-                  <span class="module-title">{meta.label}</span>
-                </div>
-                <button
-                  type="button"
-                  class="select-all-link"
-                  onclick={() => toggleAllInModule(modPerms)}
-                >
-                  Chọn tất cả
-                </button>
-              </div>
-
-              <div class="checkbox-grid">
-                {#each modPerms as p (p.id)}
-                  {@const checked = currentPermissionIds.includes(p.id)}
-                  <!-- svelte-ignore a11y_click_events_have_key_events -->
-                  <!-- svelte-ignore a11y_no_static_element_interactions -->
-                  <div
-                    class="perm-box"
-                    class:is-active={checked}
-                    onclick={() => togglePermission(p.id)}
-                  >
-                    <input
-                      type="checkbox"
-                      class="custom-check"
-                      {checked}
-                      tabindex="-1"
-                    />
-                    <div>
-                      <div class="p-name">{p.name}</div>
-                      {#if p.description}
-                        <div class="p-desc">{p.description}</div>
-                      {/if}
-                    </div>
-                  </div>
-                {/each}
-              </div>
-            </div>
-          {/each}
-        </div>
+        <PermissionMatrix
+          {permissions}
+          bind:selectedIds={currentPermissionIds}
+          summaryLabel="Khuôn mẫu đang kích hoạt"
+        />
       </Card>
     {:else}
       <Card>
-        <div style="padding: 40px; text-align: center; color: var(--pn-ink-soft);">
+        <div class="empty-selection">
           Vui lòng chọn một vai trò bên trái để xem và cấu hình khuôn mẫu quyền hạn.
         </div>
       </Card>
@@ -242,8 +154,8 @@
   }
 
   .roles-sidebar {
-    background: #FFF;
-    border: 1px solid var(--pn-line, #EEE3D3);
+    background: var(--pn-paper);
+    border: 1px solid var(--pn-line);
     border-radius: 10px;
     padding: 16px;
     display: flex;
@@ -252,7 +164,7 @@
   }
 
   .sidebar-header {
-    border-bottom: 1px solid var(--pn-line, #EEE3D3);
+    border-bottom: 1px solid var(--pn-line);
     padding-bottom: 10px;
   }
 
@@ -260,20 +172,20 @@
     margin: 0;
     font-size: 15px;
     font-weight: 800;
-    color: var(--pn-ink, #2B2116);
+    color: var(--pn-ink);
   }
 
   .sidebar-subtitle {
     margin: 4px 0 0 0;
     font-size: 12px;
-    color: var(--pn-ink-soft, #6B5D4F);
+    color: var(--pn-ink-soft);
   }
 
   .loading-box {
     padding: 20px;
     text-align: center;
     font-size: 13px;
-    color: var(--pn-ink-soft, #6B5D4F);
+    color: var(--pn-ink-soft);
   }
 
   .roles-list {
@@ -283,8 +195,11 @@
   }
 
   .role-item-btn {
+    width: 100%;
+    text-align: left;
+    font-family: var(--pn-font-family);
     padding: 10px 12px;
-    border: 1.5px solid var(--pn-line, #EEE3D3);
+    border: 1.5px solid var(--pn-line);
     border-radius: 8px;
     background: #FAF7F2;
     cursor: pointer;
@@ -295,32 +210,26 @@
   }
 
   .role-item-btn:hover {
-    border-color: var(--pn-orange, #F0821E);
-    background: #FFF;
+    border-color: var(--pn-orange);
+    background: var(--pn-paper);
   }
 
   .role-item-btn.active {
-    border-color: var(--pn-orange, #F0821E);
+    border-color: var(--pn-orange);
     background: #FFF8F0;
-    box-shadow: 0 0 0 1.5px var(--pn-orange, #F0821E);
-  }
-
-  .role-btn-top {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+    box-shadow: 0 0 0 1.5px var(--pn-orange);
   }
 
   .role-btn-count {
     font-size: 11px;
     font-weight: 700;
-    color: #059669;
+    color: var(--pn-green);
   }
 
   .role-btn-name {
     font-size: 13.5px;
     font-weight: 700;
-    color: var(--pn-ink, #2B2116);
+    color: var(--pn-ink);
   }
 
   .role-detail-header {
@@ -331,120 +240,25 @@
     flex-wrap: wrap;
     margin-bottom: 16px;
     padding-bottom: 14px;
-    border-bottom: 1px solid var(--pn-line, #EEE3D3);
+    border-bottom: 1px solid var(--pn-line);
   }
 
   .role-detail-name {
     margin: 0;
     font-size: 18px;
     font-weight: 800;
-    color: var(--pn-ink, #2B2116);
+    color: var(--pn-ink);
   }
 
   .role-detail-desc {
     margin: 4px 0 0 0;
     font-size: 13px;
-    color: var(--pn-ink-soft, #6B5D4F);
+    color: var(--pn-ink-soft);
   }
 
-  .stats-bar {
-    background: #FAF7F2;
-    border: 1px dashed var(--pn-line, #EEE3D3);
-    border-radius: 6px;
-    padding: 8px 12px;
-    font-size: 12.5px;
-    color: var(--pn-ink, #2B2116);
-    margin-bottom: 16px;
-  }
-
-  .modules-stack {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  .module-card {
-    border: 1px solid var(--pn-line, #EEE3D3);
-    border-radius: 8px;
-    padding: 12px 14px;
-    background: #FFF;
-  }
-
-  .module-card-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 10px;
-    padding-bottom: 6px;
-    border-bottom: 1px dashed var(--pn-line, #EEE3D3);
-  }
-
-  .color-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-  }
-
-  .module-title {
-    font-size: 12.5px;
-    font-weight: 800;
-    color: var(--pn-ink, #2B2116);
-    text-transform: uppercase;
-  }
-
-  .select-all-link {
-    background: none;
-    border: none;
-    font-size: 11.5px;
-    color: var(--pn-orange, #F0821E);
-    font-weight: 700;
-    cursor: pointer;
-    text-decoration: underline;
-  }
-
-  .checkbox-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-    gap: 8px;
-  }
-
-  .perm-box {
-    border: 1px solid var(--pn-line, #EEE3D3);
-    border-radius: 6px;
-    padding: 8px 10px;
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    background: #FAFAFA;
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-
-  .perm-box:hover {
-    background: #FFF;
-    border-color: var(--pn-orange, #F0821E);
-  }
-
-  .perm-box.is-active {
-    background: #FFF8F0;
-    border-color: var(--pn-orange, #F0821E);
-  }
-
-  .custom-check {
-    margin-top: 3px;
-    accent-color: var(--pn-orange, #F0821E);
-  }
-
-  .p-name {
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--pn-ink, #2B2116);
-  }
-
-  .p-desc {
-    font-size: 10.5px;
-    color: var(--pn-ink-soft, #6B5D4F);
-    margin-top: 2px;
-    line-height: 1.25;
+  .empty-selection {
+    padding: 40px;
+    text-align: center;
+    color: var(--pn-ink-soft);
   }
 </style>

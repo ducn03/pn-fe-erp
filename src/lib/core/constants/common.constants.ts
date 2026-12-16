@@ -1,6 +1,7 @@
 /**
  * Premier Nuts ERP - Common Enums & Constants
  * Bộ định nghĩa Enum và hằng số dùng chung trên toàn bộ hệ thống Frontend
+ * Đồng bộ 1:1 với EPermission.java bên Backend
  */
 
 export enum CommonStatus {
@@ -14,11 +15,61 @@ export enum HealthStatus {
   DOWN = 'DOWN'
 }
 
-export enum ToastType {
-  INFO = 'info',
-  SUCCESS = 'success',
-  WARNING = 'warning',
-  ERROR = 'error'
+export enum PermissionCode {
+  WILDCARD = '*',
+  // Identity
+  USER_VIEW = 'USER_VIEW',
+  USER_MANAGE = 'USER_MANAGE',
+  ROLE_ASSIGN = 'ROLE_ASSIGN',
+  // Inventory
+  INVENTORY_VIEW = 'INVENTORY_VIEW',
+  INVENTORY_IMPORT = 'INVENTORY_IMPORT',
+  INVENTORY_EXPORT = 'INVENTORY_EXPORT',
+  INVENTORY_AUDIT = 'INVENTORY_AUDIT',
+  // Branch
+  BRANCH_MANAGE = 'BRANCH_MANAGE',
+  BRANCH_INVENTORY_VIEW = 'BRANCH_INVENTORY_VIEW',
+  // Finance
+  FINANCE_VIEW = 'FINANCE_VIEW',
+  FINANCE_MANAGE = 'FINANCE_MANAGE',
+  // Manufacturing
+  MANUFACTURING_VIEW = 'MANUFACTURING_VIEW',
+  MANUFACTURING_EXECUTE = 'MANUFACTURING_EXECUTE',
+  // QC
+  QC_VIEW = 'QC_VIEW',
+  QC_INSPECT = 'QC_INSPECT',
+  // Management
+  DIRECTOR_APPROVE = 'DIRECTOR_APPROVE',
+  REPORT_VIEW = 'REPORT_VIEW',
+  // System
+  DASHBOARD_VIEW = 'DASHBOARD_VIEW',
+  LOG_VIEW = 'LOG_VIEW',
+  HEALTH_VIEW = 'HEALTH_VIEW',
+  // Company
+  COMPANY_VIEW = 'COMPANY_VIEW',
+  COMPANY_MANAGE = 'COMPANY_MANAGE',
+  // HRM
+  HRM_VIEW = 'HRM_VIEW',
+  HRM_MANAGE = 'HRM_MANAGE',
+  // Marketing
+  MARKETING_VIEW = 'MARKETING_VIEW',
+  MARKETING_MANAGE = 'MARKETING_MANAGE',
+  // E-commerce
+  ECOMMERCE_VIEW = 'ECOMMERCE_VIEW',
+  ECOMMERCE_MANAGE = 'ECOMMERCE_MANAGE',
+  // Procurement
+  PROCUREMENT_VIEW = 'PROCUREMENT_VIEW',
+  PROCUREMENT_MANAGE = 'PROCUREMENT_MANAGE',
+  // Ticket / Task Management
+  TASK_VIEW = 'TASK_VIEW',
+  TASK_CREATE = 'TASK_CREATE',
+  TASK_MANAGE = 'TASK_MANAGE'
+}
+
+export enum CoreRoleCode {
+  SUPER_ADMIN = 'SUPER_ADMIN',
+  ROLE_ADMIN = 'ROLE_ADMIN',
+  ROLE_DIRECTOR = 'ROLE_DIRECTOR'
 }
 
 export const UI_CONSTANTS = {

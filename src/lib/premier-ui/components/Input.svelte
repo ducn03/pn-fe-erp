@@ -10,7 +10,10 @@
     disabled?: boolean;
     id?: string;
     class?: string;
+    oninput?: (e: Event) => void;
   }
+
+  const generatedId = $props.id();
 
   let {
     label,
@@ -21,26 +24,30 @@
     type = 'text',
     required = false,
     disabled = false,
-    id = 'input-' + Math.random().toString(36).substring(2, 7),
-    class: className = ''
+    id,
+    class: className = '',
+    oninput
   }: Props = $props();
+
+  let inputId = $derived(id || `pn-input-${generatedId}`);
 </script>
 
 <div class="pn-input-group {className}">
   {#if label}
-    <label class="pn-label" for={id}>
+    <label class="pn-label" for={inputId}>
       {label}
       {#if required}<span class="required">*</span>{/if}
     </label>
   {/if}
 
   <input
-    {id}
+    id={inputId}
     {type}
     {placeholder}
     {disabled}
     {required}
     bind:value
+    {oninput}
     class="pn-input"
     class:has-error={!!error}
   />

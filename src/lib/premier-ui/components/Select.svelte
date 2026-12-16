@@ -1,21 +1,21 @@
 <script lang="ts">
-  interface Option {
-    value: string | number;
-    label: string;
-  }
+  import type { SelectOption } from '../types';
 
   interface Props {
     label?: string;
     error?: string;
     hint?: string;
     value?: string | number;
-    options: Option[];
+    options: SelectOption[];
     placeholder?: string;
     required?: boolean;
     disabled?: boolean;
     id?: string;
     class?: string;
+    onchange?: (e: Event) => void;
   }
+
+  const generatedId = $props.id();
 
   let {
     label,
@@ -26,31 +26,35 @@
     placeholder,
     required = false,
     disabled = false,
-    id = 'select-' + Math.random().toString(36).substring(2, 7),
-    class: className = ''
+    id,
+    class: className = '',
+    onchange
   }: Props = $props();
+
+  let selectId = $derived(id || `pn-select-${generatedId}`);
 </script>
 
 <div class="pn-select-group {className}">
   {#if label}
-    <label class="pn-label" for={id}>
+    <label class="pn-label" for={selectId}>
       {label}
       {#if required}<span class="required">*</span>{/if}
     </label>
   {/if}
 
   <select
-    {id}
+    id={selectId}
     {disabled}
     {required}
     bind:value
+    {onchange}
     class="pn-select"
     class:has-error={!!error}
   >
     {#if placeholder}
-      <option value="" disabled selected>{placeholder}</option>
+      <option value="" disabled>{placeholder}</option>
     {/if}
-    {#each options as opt}
+    {#each options as opt (opt.value)}
       <option value={opt.value}>{opt.label}</option>
     {/each}
   </select>
