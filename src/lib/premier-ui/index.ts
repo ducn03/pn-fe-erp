@@ -16,6 +16,7 @@ export { default as Input } from './components/Input.svelte';
 export { default as Select } from './components/Select.svelte';
 export { default as Table } from './components/Table.svelte';
 export { default as Modal } from './components/Modal.svelte';
+export { default as Drawer } from './components/Drawer.svelte';
 export { default as ToastContainer } from './components/ToastContainer.svelte';
 export { default as Tabs } from './components/Tabs.svelte';
 export { default as Sidebar } from './components/Sidebar.svelte';

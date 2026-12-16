@@ -47,3 +47,49 @@ export function formatFileSize(bytes?: number): string {
   }
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
+
+export function getPersonInitials(name?: string): string {
+  if (!name) {
+    return 'PN';
+  }
+  const parts = name
+    .split(' ')
+    .filter((p) => p.length > 0);
+  if (parts.length === 0) {
+    return 'PN';
+  }
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function getDueCountdown(
+  dueDate?: string,
+  overdue?: boolean,
+  status?: string
+): { label: string; tone: 'normal' | 'soon' | 'overdue' | 'done' } {
+  if (status === TaskStatus.DONE) {
+    return { label: 'Đã hoàn thành', tone: 'done' };
+  }
+  if (!dueDate) {
+    return { label: 'Không đặt hạn', tone: 'normal' };
+  }
+  const due = new Date(dueDate);
+  if (Number.isNaN(due.getTime())) {
+    return { label: 'Không rõ hạn', tone: 'normal' };
+  }
+  const diffMs = due.getTime() - Date.now();
+  const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+  if (overdue || diffMs < 0) {
+    const lateDays = Math.max(1, Math.abs(Math.floor(diffMs / (1000 * 60 * 60 * 24))));
+    return { label: `Quá hạn ${lateDays} ngày`, tone: 'overdue' };
+  }
+  if (diffDays <= 1) {
+    return { label: 'Hết hạn hôm nay', tone: 'soon' };
+  }
+  if (diffDays <= 3) {
+    return { label: `Còn ${diffDays} ngày`, tone: 'soon' };
+  }
+  return { label: `Còn ${diffDays} ngày`, tone: 'normal' };
+}

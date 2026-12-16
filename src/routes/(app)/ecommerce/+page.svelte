@@ -7,7 +7,6 @@
     Input,
     Modal,
     Select,
-    StatCard,
     Table,
     Tabs,
     toast,
@@ -15,7 +14,6 @@
     BUTTON_SIZES,
     BUTTON_VARIANTS,
     CARD_ACCENTS,
-    STAT_TRENDS,
     type SelectOption,
     type TabItem
   } from '$ui';
@@ -29,7 +27,6 @@
     createSkuMapping,
     EcommerceChannel,
     exportTikTokExcel,
-    formatDecimal,
     formatVatPercent,
     formatVnd,
     getImportBatches,
@@ -40,13 +37,16 @@
     getTaxBasisLabel,
     getWithdrawals,
     importTikTokExcel,
+    InvoiceEditorDrawer,
     ReconcileStatus,
+    ReconciliationDetailDrawer,
     TaxBasis,
     updateInvoice,
     updateSkuMapping,
     type ImportBatch,
     type InvoiceRow,
     type ReconciliationResponse,
+    type ReconciliationRow,
     type ReconciliationSearchParams,
     type SkuMapping,
     type WithdrawalItem
@@ -56,6 +56,15 @@
   const TAB_INVOICES = 'invoices';
   const TAB_HISTORY = 'history';
   const TAB_SKU = 'sku';
+
+  const MODE_COMPACT = 'COMPACT';
+  const MODE_EXCEL = 'EXCEL';
+
+  const INV_FILTER_ALL = 'ALL';
+  const INV_FILTER_MISSING_VAT = 'MISSING_VAT';
+  const INV_FILTER_MISSING_NO = 'MISSING_NO';
+  const INV_FILTER_ZERO = 'ZERO';
+  const INV_FILTER_DONE = 'DONE';
 
   let canView = $derived(
     authStore.isAdmin ||
@@ -73,6 +82,13 @@
   let loading = $state(false);
   let exporting = $state(false);
 
+  // View mode for reconciliation
+  let reconViewMode = $state<string>(MODE_COMPACT);
+
+  // Invoice quick filter pill
+  let invoiceQuickFilter = $state<string>(INV_FILTER_ALL);
+  let invoiceKeyword = $state('');
+
   // Data
   let reconciliation = $state<ReconciliationResponse | null>(null);
   let invoices = $state<InvoiceRow[]>([]);
@@ -87,6 +103,13 @@
   let filterToDate = $state('');
   let filterKeyword = $state('');
 
+  // Slide-over Drawers
+  let reconDrawerOpen = $state(false);
+  let activeReconRow = $state<ReconciliationRow | null>(null);
+
+  let invoiceDrawerOpen = $state(false);
+  let activeInvoiceId = $state<number | null>(null);
+
   // Bulk invoice selection
   let selectedInvoiceIds = $state<number[]>([]);
   let bulkTaxBasis = $state<string>(TaxBasis.VAT_INCLUDED);
@@ -98,20 +121,6 @@
   let orderFile = $state<File | null>(null);
   let incomeFile = $state<File | null>(null);
   let importing = $state(false);
-
-  // Invoice edit modal
-  let editInvoiceModalOpen = $state(false);
-  let editingInvoice = $state<InvoiceRow | null>(null);
-  let savingInvoice = $state(false);
-  let invBuyerName = $state('');
-  let invBuyerAddress = $state('');
-  let invBuyerTaxCode = $state('');
-  let invBuyerVerified = $state(false);
-  let invTaxBasis = $state<string>(TaxBasis.VAT_INCLUDED);
-  let invVatPercent = $state('8');
-  let invDate = $state('');
-  let invNumber = $state('');
-  let invNote = $state('');
 
   // SKU modal
   let skuModalOpen = $state(false);
@@ -127,46 +136,107 @@
   const statusOptions: SelectOption[] = [
     { value: ReconcileStatus.ALL, label: 'Tất cả trạng thái' },
     { value: ReconcileStatus.SETTLED, label: 'Đã đối chiếu (Settled)' },
-    { value: ReconcileStatus.DELIVERED_NO_INCOME, label: 'Đã giao - chờ quyết toán' },
+    { value: ReconcileStatus.DELIVERED_NO_INCOME, label: 'Đã giao - chờ Income' },
     { value: ReconcileStatus.CANCELLED_REFUNDED, label: 'Đơn hủy / hoàn tiền' },
     { value: ReconcileStatus.CANCELLED_NO_INCOME, label: 'Đơn hủy chưa có Income' },
     { value: ReconcileStatus.IN_TRANSIT, label: 'Đang giao' }
   ];
 
   const taxBasisOptions: SelectOption[] = [
-    { value: TaxBasis.VAT_INCLUDED, label: 'Đã gồm VAT (bóc ngược)' },
-    { value: TaxBasis.VAT_EXCLUDED, label: 'Chưa gồm VAT (cộng thêm)' },
-    { value: TaxBasis.NO_VAT, label: 'Không tính VAT (0%)' }
+    { value: TaxBasis.VAT_INCLUDED, label: 'Đã gồm VAT' },
+    { value: TaxBasis.VAT_EXCLUDED, label: 'Chưa gồm VAT' },
+    { value: TaxBasis.NO_VAT, label: 'Không tính VAT' }
   ];
 
   let summary = $derived(reconciliation?.summary);
   let rows = $derived(reconciliation?.rows || []);
 
-  let tabItems = $derived<TabItem[]>([
-    {
-      id: TAB_RECONCILE,
-      label: 'Đối chiếu đơn & quyết toán',
-      badge: rows.length
-    },
-    {
-      id: TAB_INVOICES,
-      label: 'Lập hóa đơn & Thuế VAT',
-      badge: invoices.length
-    },
-    {
-      id: TAB_HISTORY,
-      label: 'Lịch sử rút tiền & Nhập file',
-      badge: importBatches.length
-    },
-    {
-      id: TAB_SKU,
-      label: 'Ánh xạ SKU sản phẩm',
-      badge: skuMappings.length
+  // Invoice progress stats
+  let invoiceStats = $derived.by(() => {
+    const total = invoices.length;
+    let doneCount = 0;
+    let missingVatCount = 0;
+    let missingNoCount = 0;
+    let zeroCount = 0;
+    for (const inv of invoices) {
+      if (inv.pendingAction === 'Hoàn tất') {
+        doneCount++;
+      }
+      if (!inv.taxBasis) {
+        missingVatCount++;
+      }
+      if (StringHelper.isBlank(inv.invoiceNumber)) {
+        missingNoCount++;
+      }
+      if (inv.referencePriceAfterSellerDiscount <= 0) {
+        zeroCount++;
+      }
     }
+    let progressPercent = 0;
+    if (total > 0) {
+      progressPercent = Math.round((doneCount / total) * 100);
+    }
+    return { total, doneCount, missingVatCount, missingNoCount, zeroCount, progressPercent };
+  });
+
+  // Filtered invoices based on quick pills + instant search
+  let filteredInvoices = $derived.by(() => {
+    const kw = StringHelper.toLowerCase(StringHelper.trim(invoiceKeyword));
+    return invoices.filter((inv) => {
+      if (invoiceQuickFilter === INV_FILTER_MISSING_VAT && inv.taxBasis) {
+        return false;
+      }
+      if (invoiceQuickFilter === INV_FILTER_MISSING_NO && StringHelper.isNotBlank(inv.invoiceNumber)) {
+        return false;
+      }
+      if (invoiceQuickFilter === INV_FILTER_ZERO && inv.referencePriceAfterSellerDiscount > 0) {
+        return false;
+      }
+      if (invoiceQuickFilter === INV_FILTER_DONE && inv.pendingAction !== 'Hoàn tất') {
+        return false;
+      }
+      if (kw.length > 0) {
+        const hay = StringHelper.toLowerCase(
+          `${inv.orderId} ${inv.productName} ${inv.buyerInvoiceName || ''} ${inv.invoiceNumber || ''} ${inv.canonicalCode || ''}`
+        );
+        if (!hay.includes(kw)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  });
+
+  let activeInvoiceIndex = $derived.by(() => {
+    if (activeInvoiceId === null) {
+      return -1;
+    }
+    return filteredInvoices.findIndex((i) => i.orderRecordId === activeInvoiceId);
+  });
+
+  let activeInvoiceRow = $derived.by((): InvoiceRow | null => {
+    if (activeInvoiceIndex >= 0 && activeInvoiceIndex < filteredInvoices.length) {
+      return filteredInvoices[activeInvoiceIndex];
+    }
+    if (activeInvoiceId !== null) {
+      const found = invoices.find((i) => i.orderRecordId === activeInvoiceId);
+      if (found) {
+        return found;
+      }
+    }
+    return null;
+  });
+
+  let tabItems = $derived<TabItem[]>([
+    { id: TAB_RECONCILE, label: 'Đối chiếu sàn', badge: rows.length },
+    { id: TAB_INVOICES, label: 'Lập hóa đơn & VAT', badge: invoices.length },
+    { id: TAB_HISTORY, label: 'Rút tiền & Lịch sử nhập', badge: importBatches.length },
+    { id: TAB_SKU, label: 'Ánh xạ SKU', badge: skuMappings.length }
   ]);
 
-  let allInvoicesSelected = $derived(
-    invoices.length > 0 && selectedInvoiceIds.length === invoices.length
+  let allFilteredInvoicesSelected = $derived(
+    filteredInvoices.length > 0 &&
+      filteredInvoices.every((row) => selectedInvoiceIds.includes(row.orderRecordId))
   );
 
   let skuModalTitle = $derived.by(() => {
@@ -174,62 +244,6 @@
       return 'Cập nhật ánh xạ SKU';
     }
     return 'Thêm ánh xạ SKU mới';
-  });
-
-  let editInvoiceModalTitle = $derived.by(() => {
-    if (editingInvoice) {
-      return `Cập nhật hóa đơn — Đơn ${editingInvoice.orderId}`;
-    }
-    return 'Cập nhật hóa đơn';
-  });
-
-  let kpiDeliveredValue = $derived.by(() => {
-    if (!summary) {
-      return '0';
-    }
-    return `${summary.deliveredOrders} đơn (${summary.deliveredQuantity} SP)`;
-  });
-
-  let kpiDeliveredChange = $derived.by(() => {
-    if (!summary) {
-      return undefined;
-    }
-    return `Đã đối chiếu: ${summary.settledOrders} | Chờ Income: ${summary.pendingIncomeOrders} | Hủy: ${summary.cancelledOrders}`;
-  });
-
-  let kpiAfterDiscountValue = $derived.by(() => {
-    if (!summary) {
-      return '0 đ';
-    }
-    return `${formatVnd(summary.afterDiscountTotal)} đ`;
-  });
-
-  let kpiAfterDiscountChange = $derived.by(() => {
-    if (!summary) {
-      return undefined;
-    }
-    return `Giá gốc: ${formatVnd(summary.originalPriceTotal)} đ`;
-  });
-
-  let kpiFeeValue = $derived.by(() => {
-    if (!summary) {
-      return '0 đ';
-    }
-    return `${formatVnd(summary.netPlatformFeeTotal)} đ`;
-  });
-
-  let kpiFeeChange = $derived.by(() => {
-    if (!summary) {
-      return undefined;
-    }
-    return `Khách trả: ${formatVnd(summary.buyerPaidTotal)} đ`;
-  });
-
-  let kpiSettlementValue = $derived.by(() => {
-    if (!summary) {
-      return '0 đ';
-    }
-    return `${formatVnd(summary.settlementAmountTotal)} đ`;
   });
 
   function buildSearchParams(): ReconciliationSearchParams {
@@ -290,6 +304,56 @@
     loadAllData();
   }
 
+  function openReconDrawer(row: ReconciliationRow) {
+    activeReconRow = row;
+    reconDrawerOpen = true;
+  }
+
+  function openInvoiceDrawerById(orderRecordId: number) {
+    activeTab = TAB_INVOICES;
+    activeInvoiceId = orderRecordId;
+    invoiceDrawerOpen = true;
+  }
+
+  function handleInvoiceSaved(updated: InvoiceRow, advanceNext: boolean) {
+    // Capture next ID BEFORE updating list in case quick filter removes the saved row
+    let nextId: number | null = null;
+    if (advanceNext && activeInvoiceIndex >= 0) {
+      const nextItem = filteredInvoices[activeInvoiceIndex + 1];
+      if (nextItem) {
+        nextId = nextItem.orderRecordId;
+      }
+    }
+
+    invoices = invoices.map((row) => {
+      if (row.orderRecordId === updated.orderRecordId) {
+        return updated;
+      }
+      return row;
+    });
+
+    if (advanceNext && nextId !== null) {
+      activeInvoiceId = nextId;
+    } else if (!advanceNext) {
+      invoiceDrawerOpen = false;
+    }
+  }
+
+  function handleInvoiceNavigate(direction: 'prev' | 'next') {
+    if (activeInvoiceIndex < 0) {
+      return;
+    }
+    let nextIndex = activeInvoiceIndex;
+    if (direction === 'prev') {
+      nextIndex = activeInvoiceIndex - 1;
+    } else {
+      nextIndex = activeInvoiceIndex + 1;
+    }
+    if (nextIndex >= 0 && nextIndex < filteredInvoices.length) {
+      activeInvoiceId = filteredInvoices[nextIndex].orderRecordId;
+    }
+  }
+
   function handleOrderFileChange(event: Event) {
     const target = event.currentTarget as HTMLInputElement;
     if (target.files && target.files.length > 0) {
@@ -342,11 +406,11 @@
     }
   }
 
-  function toggleAllInvoices() {
-    if (allInvoicesSelected) {
+  function toggleAllFilteredInvoices() {
+    if (allFilteredInvoicesSelected) {
       selectedInvoiceIds = [];
     } else {
-      selectedInvoiceIds = invoices.map((row) => row.orderRecordId);
+      selectedInvoiceIds = filteredInvoices.map((row) => row.orderRecordId);
     }
   }
 
@@ -374,7 +438,6 @@
 
   async function handleBulkApplyTax() {
     if (selectedInvoiceIds.length === 0) {
-      toast.error('Vui lòng chọn ít nhất 1 đơn hàng để chốt VAT hàng loạt.');
       return;
     }
     applyingBulkTax = true;
@@ -384,7 +447,7 @@
         rateDecimal = 0;
       }
       const updated = await bulkUpdateInvoiceTax(selectedInvoiceIds, bulkTaxBasis, rateDecimal);
-      toast.success(`Đã cập nhật VAT cho ${updated} đơn hàng.`);
+      toast.success(`Đã chốt VAT cho ${updated} đơn hàng.`);
       await loadAllData();
     } catch (err) {
       toast.error(getErrorMessage(err, 'Không thể cập nhật VAT hàng loạt'));
@@ -393,52 +456,30 @@
     }
   }
 
-  function openEditInvoiceModal(row: InvoiceRow) {
-    editingInvoice = row;
-    invBuyerName = row.buyerInvoiceName || '';
-    invBuyerAddress = row.buyerInvoiceAddress || '';
-    invBuyerTaxCode = row.buyerTaxCode || '';
-    invBuyerVerified = row.buyerVerified;
-    invTaxBasis = row.taxBasis || TaxBasis.VAT_INCLUDED;
-    if (row.vatRate !== null && row.vatRate !== undefined) {
-      invVatPercent = String(Math.round(row.vatRate * 10000) / 100);
-    } else {
-      invVatPercent = '8';
-    }
-    invDate = row.invoiceDate || '';
-    invNumber = row.invoiceNumber || '';
-    invNote = row.invoiceNote || '';
-    editInvoiceModalOpen = true;
-  }
-
-  async function handleSaveInvoice() {
-    if (!editingInvoice) {
+  async function handleQuickBulkRetailVat8() {
+    if (selectedInvoiceIds.length === 0) {
       return;
     }
-    savingInvoice = true;
+    applyingBulkTax = true;
     try {
-      let rateDecimal: number | null = parsePercentToDecimal(invVatPercent);
-      if (invTaxBasis === TaxBasis.NO_VAT) {
-        rateDecimal = 0;
+      for (const orderRecordId of selectedInvoiceIds) {
+        const target = invoices.find((i) => i.orderRecordId === orderRecordId);
+        await updateInvoice(orderRecordId, {
+          buyerInvoiceName: target?.buyerInvoiceName || 'Khách lẻ không lấy hóa đơn',
+          buyerVerified: true,
+          taxBasis: TaxBasis.VAT_INCLUDED,
+          vatRate: 0.08,
+          invoiceDate: target?.invoiceDate || null,
+          invoiceNumber: target?.invoiceNumber || '',
+          invoiceNote: target?.invoiceNote || ''
+        });
       }
-      await updateInvoice(editingInvoice.orderRecordId, {
-        buyerInvoiceName: StringHelper.trim(invBuyerName),
-        buyerInvoiceAddress: StringHelper.trim(invBuyerAddress),
-        buyerTaxCode: StringHelper.trim(invBuyerTaxCode),
-        buyerVerified: invBuyerVerified,
-        taxBasis: invTaxBasis,
-        vatRate: rateDecimal,
-        invoiceDate: StringHelper.trimToNull(invDate),
-        invoiceNumber: StringHelper.trim(invNumber),
-        invoiceNote: StringHelper.trim(invNote)
-      });
-      toast.success(`Đã lưu thông tin hóa đơn cho đơn ${editingInvoice.orderId}`);
-      editInvoiceModalOpen = false;
+      toast.success(`Đã gán Khách lẻ + VAT 8% cho ${selectedInvoiceIds.length} đơn.`);
       await loadAllData();
     } catch (err) {
-      toast.error(getErrorMessage(err, 'Không thể cập nhật hóa đơn'));
+      toast.error(getErrorMessage(err, 'Không thể áp dụng nhanh hàng loạt'));
     } finally {
-      savingInvoice = false;
+      applyingBulkTax = false;
     }
   }
 
@@ -504,31 +545,8 @@
     return val !== null && val !== undefined && Math.abs(val) > 0.001;
   }
 
-  function isPendingInvoiceField(val?: string | number | null): boolean {
-    if (val === null || val === undefined) {
-      return true;
-    }
-    if (typeof val === 'string') {
-      return StringHelper.isBlank(val);
-    }
-    return false;
-  }
-
-  function getDiscrepancyTrend() {
-    if (summary && summary.discrepancyOrders > 0) {
-      return STAT_TRENDS.DOWN;
-    }
-    return STAT_TRENDS.UP;
-  }
-
-  function getDiscrepancyChangeText(): string {
-    if (!summary) {
-      return '';
-    }
-    if (summary.discrepancyOrders > 0) {
-      return `${summary.discrepancyOrders} đơn có chênh lệch`;
-    }
-    return '0 đơn chênh lệch — Khớp 100%';
+  function getTotalDiscount(row: ReconciliationRow): number {
+    return (row.sellerDiscount || 0) + (row.platformVoucher || 0) + (row.paymentDiscount || 0);
   }
 
   onMount(() => {
@@ -537,13 +555,13 @@
 </script>
 
 <svelte:head>
-  <title>Đối Chiếu TMĐT (TikTok Shop) | Premier Nuts ERP</title>
+  <title>Đối Chiếu &amp; Lập Hóa Đơn TMĐT | Premier Nuts ERP</title>
 </svelte:head>
 
 {#if !canView}
   <AccessDenied requiredPermission={PermissionCode.ECOMMERCE_VIEW} />
 {:else}
-  <div class="ecom-page">
+  <div class="cockpit-page">
     <AppPageHeader>
       {#snippet actions()}
         <Button
@@ -575,150 +593,175 @@
       {/snippet}
     </AppPageHeader>
 
-    <!-- KPI Summary Row -->
-    <div class="ecom-kpi-grid">
-      <StatCard
-        title="Đơn đã giao (Tổng SL)"
-        value={kpiDeliveredValue}
-        change={kpiDeliveredChange}
-        trend={STAT_TRENDS.NEUTRAL}
-        icon="📦"
-      />
-      <StatCard
-        title="Giá trị sau chiết khấu"
-        value={kpiAfterDiscountValue}
-        change={kpiAfterDiscountChange}
-        trend={STAT_TRENDS.NEUTRAL}
-        icon="🏷️"
-      />
-      <StatCard
-        title="Tổng phí sàn ròng"
-        value={kpiFeeValue}
-        change={kpiFeeChange}
-        trend={STAT_TRENDS.NEUTRAL}
-        icon="🧾"
-      />
-      <StatCard
-        title="Tiền thực nhận (Quyết toán)"
-        value={kpiSettlementValue}
-        change={getDiscrepancyChangeText()}
-        trend={getDiscrepancyTrend()}
-        icon="💰"
-      />
-    </div>
+    <!-- Compact Financial KPI Strip -->
+    {#if summary}
+      <div class="kpi-strip">
+        <div class="kpi-tile">
+          <div class="kpi-tile__top">
+            <span class="kpi-tile__label">Đơn đã giao</span>
+            <span class="kpi-tile__badge">{summary.deliveredQuantity} SP</span>
+          </div>
+          <div class="kpi-tile__val">{summary.deliveredOrders} <span class="kpi-tile__unit">/ {summary.totalOrders} đơn</span></div>
+          <div class="kpi-tile__sub">
+            Khớp Income: <strong>{summary.settledOrders}</strong> · Chờ: {summary.pendingIncomeOrders} · Hủy: {summary.cancelledOrders}
+          </div>
+        </div>
 
-    {#if summary && summary.discrepancyOrders > 0}
-      <div class="ecom-alert-banner">
-        <strong>Cảnh báo đối chiếu:</strong> Phát hiện {summary.discrepancyOrders} đơn hàng có chênh lệch giá hoặc chênh lệch quyết toán khác 0. Vui lòng lọc "Chỉ hiện đơn lệch" để kiểm tra.
+        <div class="kpi-tile">
+          <div class="kpi-tile__top">
+            <span class="kpi-tile__label">Doanh thu sau chiết khấu</span>
+          </div>
+          <div class="kpi-tile__val">{formatVnd(summary.afterDiscountTotal)} đ</div>
+          <div class="kpi-tile__sub">
+            Giá gốc: {formatVnd(summary.originalPriceTotal)} đ · Khách trả: {formatVnd(summary.buyerPaidTotal)} đ
+          </div>
+        </div>
+
+        <div class="kpi-tile">
+          <div class="kpi-tile__top">
+            <span class="kpi-tile__label">Phí sàn ròng TikTok</span>
+          </div>
+          <div class="kpi-tile__val kpi-tile__val--warn">{formatVnd(summary.netPlatformFeeTotal)} đ</div>
+          <div class="kpi-tile__sub">
+            Voucher sàn: {formatVnd(summary.platformVoucherTotal)} đ · GG bán: {formatVnd(summary.sellerDiscountTotal)} đ
+          </div>
+        </div>
+
+        <div class="kpi-tile kpi-tile--highlight">
+          <div class="kpi-tile__top">
+            <span class="kpi-tile__label">Tiền thực nhận (Quyết toán)</span>
+            {#if summary.discrepancyOrders === 0}
+              <Badge variant={BADGE_VARIANTS.SUCCESS}>✓ Khớp 100%</Badge>
+            {:else}
+              <Badge variant={BADGE_VARIANTS.ERROR}>⚠ {summary.discrepancyOrders} đơn lệch</Badge>
+            {/if}
+          </div>
+          <div class="kpi-tile__val kpi-tile__val--net">{formatVnd(summary.settlementAmountTotal)} đ</div>
+          <div class="kpi-tile__sub">
+            Tiến độ hóa đơn: <strong>{invoiceStats.doneCount}/{invoiceStats.total}</strong> ({invoiceStats.progressPercent}%)
+          </div>
+        </div>
       </div>
     {/if}
 
     <Tabs items={tabItems} bind:active={activeTab}>
       <!-- TAB 1: DOI CHIEU -->
       {#if activeTab === TAB_RECONCILE}
-        <Card accent={CARD_ACCENTS.ORANGE} class="ecom-filter-card">
-          <div class="filter-bar">
-            <div class="filter-item filter-item--keyword">
-              <Input
-                label="Tìm kiếm"
-                placeholder="Mã đơn hàng, tên sản phẩm, SKU..."
-                bind:value={filterKeyword}
-              />
-            </div>
-            <div class="filter-item">
-              <Select
-                label="Trạng thái đối chiếu"
-                options={statusOptions}
-                bind:value={filterStatus}
-              />
-            </div>
-            <div class="filter-item">
-              <Input label="Từ ngày giao" type="date" bind:value={filterFromDate} />
-            </div>
-            <div class="filter-item">
-              <Input label="Đến ngày giao" type="date" bind:value={filterToDate} />
-            </div>
-            <div class="filter-actions">
-              <label class="checkbox-label">
-                <input type="checkbox" bind:checked={filterOnlyDiscrepancy} />
-                <span>Chỉ hiện đơn lệch</span>
-              </label>
-              <div class="filter-btns">
-                <Button variant={BUTTON_VARIANTS.PRIMARY} size={BUTTON_SIZES.SM} onclick={loadAllData}>
-                  Lọc dữ liệu
-                </Button>
-                <Button variant={BUTTON_VARIANTS.OUTLINE} size={BUTTON_SIZES.SM} onclick={resetFilters}>
-                  Đặt lại
-                </Button>
-              </div>
-            </div>
+        <div class="toolbar-panel">
+          <div class="toolbar-left">
+            <input
+              type="text"
+              class="search-input"
+              placeholder="Tìm mã đơn, tên sản phẩm, SKU..."
+              bind:value={filterKeyword}
+              onkeydown={(e) => {
+                if (e.key === 'Enter') loadAllData();
+              }}
+            />
+            <select class="compact-select" bind:value={filterStatus} onchange={loadAllData}>
+              {#each statusOptions as opt (opt.value)}
+                <option value={opt.value}>{opt.label}</option>
+              {/each}
+            </select>
+            <input type="date" class="compact-date" bind:value={filterFromDate} onchange={loadAllData} title="Từ ngày giao" />
+            <input type="date" class="compact-date" bind:value={filterToDate} onchange={loadAllData} title="Đến ngày giao" />
+            <label class="toggle-chip" class:is-active={filterOnlyDiscrepancy}>
+              <input type="checkbox" bind:checked={filterOnlyDiscrepancy} onchange={loadAllData} />
+              <span>Chỉ đơn lệch</span>
+            </label>
+            <Button variant={BUTTON_VARIANTS.OUTLINE} size={BUTTON_SIZES.SM} onclick={resetFilters}>
+              Đặt lại
+            </Button>
           </div>
-        </Card>
+
+          <div class="segmented-control" role="group" aria-label="Chế độ xem bảng">
+            <button
+              type="button"
+              class="seg-btn"
+              class:is-active={reconViewMode === MODE_COMPACT}
+              onclick={() => (reconViewMode = MODE_COMPACT)}
+            >
+              Xem gọn
+            </button>
+            <button
+              type="button"
+              class="seg-btn"
+              class:is-active={reconViewMode === MODE_EXCEL}
+              onclick={() => (reconViewMode = MODE_EXCEL)}
+            >
+              Full cột Excel
+            </button>
+          </div>
+        </div>
 
         {#if rows.length === 0 && !loading}
           <Card>
-            <div class="empty-box">
-              <p class="empty-title">Chưa có dữ liệu đối chiếu TikTok Shop</p>
-              <p class="empty-desc">
-                Nhấn <strong>+ Nhập file Excel TikTok</strong> ở góc trên để tải lên file <code>Tất cả đơn hàng</code> và file <code>Income</code>. Khi có file mới hằng tuần/hằng tháng, hệ thống sẽ tự động cập nhật (Upsert) mà không mất thông tin hóa đơn đã nhập.
+            <div class="empty-state">
+              <div class="empty-state__title">Chưa có dữ liệu đối chiếu TikTok Shop</div>
+              <p class="empty-state__desc">
+                Nhấn <strong>+ Nhập file Excel TikTok</strong> để tải lên file <code>Tất cả đơn hàng</code> và <code>Income</code>. Khi có file tuần/tháng mới, hệ thống tự động cập nhật (Upsert) mà không mất thông tin hóa đơn đã nhập.
               </p>
             </div>
           </Card>
-        {:else}
+        {:else if reconViewMode === MODE_COMPACT}
+          <div class="table-hint">Bấm vào bất kỳ dòng đơn nào để xem chi tiết bóc tách giảm giá &amp; phí sàn bên phải.</div>
           <Table compact={true}>
             <thead>
               <tr>
-                <th class="col-center">STT</th>
-                <th>Mã đơn hàng</th>
-                <th>Ngày giao</th>
-                <th>Sản phẩm (SKU chuẩn)</th>
-                <th class="col-right">SL</th>
-                <th>ĐVT</th>
-                <th class="col-right">Giá gốc</th>
-                <th class="col-right">GG người bán</th>
-                <th class="col-right">Voucher sàn</th>
-                <th class="col-right">GG thanh toán</th>
+                <th>Đơn hàng</th>
+                <th>Sản phẩm</th>
                 <th class="col-right">Sau chiết khấu</th>
                 <th class="col-right">Khách trả</th>
                 <th class="col-right">Phí sàn ròng</th>
-                <th class="col-right">Tiền quyết toán</th>
-                <th class="col-right">Lệch giá</th>
-                <th class="col-right">Lệch QT</th>
+                <th class="col-right">Thực nhận (QT)</th>
+                <th class="col-center">Đối chiếu</th>
                 <th>Trạng thái</th>
               </tr>
             </thead>
             <tbody>
               {#each rows as row (`${row.orderRecordId}-${row.itemId || row.rowNo}`)}
-                <tr class:row-discrepancy={row.hasDiscrepancy}>
-                  <td class="col-center">{row.rowNo}</td>
-                  <td class="mono-cell">
-                    {row.orderId}
-                    {#if row.orderItemCount > 1}
-                      <span class="multi-sku-tag">({row.orderItemCount} dòng)</span>
+                <tr
+                  class="clickable-row"
+                  class:row-discrepancy={row.hasDiscrepancy}
+                  onclick={() => openReconDrawer(row)}
+                >
+                  <td>
+                    <div class="cell-primary mono-text">{row.orderId}</div>
+                    <div class="cell-sub">
+                      {DateHelper.formatDate(row.deliveredDate)}
+                      {#if row.orderItemCount > 1}
+                        <span class="pill-mini">{row.orderItemCount} dòng</span>
+                      {/if}
+                    </div>
+                  </td>
+                  <td class="product-col">
+                    <div class="cell-primary">{row.productName}</div>
+                    <div class="cell-sub">
+                      {#if row.canonicalCode || row.sellerSku}
+                        <span class="sku-code">{row.canonicalCode || row.sellerSku}</span> ·
+                      {/if}
+                      SL: <strong>{row.quantity}</strong> {row.unit}
+                    </div>
+                  </td>
+                  <td class="col-right">
+                    <div class="cell-primary">{formatVnd(row.afterDiscountPrice)} đ</div>
+                    <div class="cell-sub">Gốc {formatVnd(row.originalPrice)} · Giảm {formatVnd(getTotalDiscount(row))}</div>
+                  </td>
+                  <td class="col-right">
+                    <div class="cell-primary">{formatVnd(row.buyerPaid)} đ</div>
+                  </td>
+                  <td class="col-right">
+                    <div class="cell-soft">{formatVnd(row.netPlatformFee)} đ</div>
+                  </td>
+                  <td class="col-right">
+                    <div class="cell-net">{formatVnd(row.settlementAmount)} đ</div>
+                  </td>
+                  <td class="col-center">
+                    {#if row.hasDiscrepancy}
+                      <span class="match-pill match-pill--err">⚠ Lệch</span>
+                    {:else}
+                      <span class="match-pill match-pill--ok">✓ Khớp</span>
                     {/if}
-                  </td>
-                  <td class="nowrap">{DateHelper.formatDate(row.deliveredDate)}</td>
-                  <td class="product-cell">
-                    <div class="product-name">{row.productName}</div>
-                    {#if row.canonicalCode || row.sellerSku}
-                      <div class="product-sku">{row.canonicalCode || row.sellerSku}</div>
-                    {/if}
-                  </td>
-                  <td class="col-right">{row.quantity}</td>
-                  <td>{row.unit}</td>
-                  <td class="col-right">{formatVnd(row.originalPrice)}</td>
-                  <td class="col-right">{formatVnd(row.sellerDiscount)}</td>
-                  <td class="col-right">{formatVnd(row.platformVoucher)}</td>
-                  <td class="col-right">{formatVnd(row.paymentDiscount)}</td>
-                  <td class="col-right strong-cell">{formatVnd(row.afterDiscountPrice)}</td>
-                  <td class="col-right">{formatVnd(row.buyerPaid)}</td>
-                  <td class="col-right">{formatVnd(row.netPlatformFee)}</td>
-                  <td class="col-right strong-cell">{formatVnd(row.settlementAmount)}</td>
-                  <td class="col-right" class:cell-error={isDiffNonZero(row.priceDiff)}>
-                    {formatVnd(row.priceDiff)}
-                  </td>
-                  <td class="col-right" class:cell-error={isDiffNonZero(row.settlementDiff)}>
-                    {formatVnd(row.settlementDiff)}
                   </td>
                   <td>
                     <Badge variant={getReconcileBadgeVariant(row.reconcileStatus)}>
@@ -730,23 +773,20 @@
             </tbody>
             {#if summary}
               <tfoot>
-                <tr class="summary-footer-row">
-                  <td colspan="4" class="strong-cell">
-                    TỔNG CỘNG (Đơn đã giao — không gồm đơn hủy)
+                <tr class="summary-footer">
+                  <td colspan="2">
+                    <strong>TỔNG ĐƠN ĐÃ GIAO ({summary.deliveredOrders} đơn · {summary.deliveredQuantity} SP)</strong>
                   </td>
-                  <td class="col-right strong-cell">{summary.deliveredQuantity}</td>
-                  <td></td>
-                  <td class="col-right strong-cell">{formatVnd(summary.originalPriceTotal)}</td>
-                  <td class="col-right strong-cell">{formatVnd(summary.sellerDiscountTotal)}</td>
-                  <td class="col-right strong-cell">{formatVnd(summary.platformVoucherTotal)}</td>
-                  <td class="col-right strong-cell">{formatVnd(summary.paymentDiscountTotal)}</td>
-                  <td class="col-right strong-cell">{formatVnd(summary.afterDiscountTotal)}</td>
-                  <td class="col-right strong-cell">{formatVnd(summary.buyerPaidTotal)}</td>
-                  <td class="col-right strong-cell">{formatVnd(summary.netPlatformFeeTotal)}</td>
-                  <td class="col-right strong-cell">{formatVnd(summary.settlementAmountTotal)}</td>
-                  <td colspan="3" class="col-center">
+                  <td class="col-right">
+                    <strong>{formatVnd(summary.afterDiscountTotal)} đ</strong>
+                    <div class="cell-sub">Gốc {formatVnd(summary.originalPriceTotal)}</div>
+                  </td>
+                  <td class="col-right"><strong>{formatVnd(summary.buyerPaidTotal)} đ</strong></td>
+                  <td class="col-right"><strong>{formatVnd(summary.netPlatformFeeTotal)} đ</strong></td>
+                  <td class="col-right"><strong class="cell-net">{formatVnd(summary.settlementAmountTotal)} đ</strong></td>
+                  <td colspan="2" class="col-center">
                     {#if summary.discrepancyOrders === 0}
-                      <Badge variant={BADGE_VARIANTS.SUCCESS}>Khớp 100%</Badge>
+                      <Badge variant={BADGE_VARIANTS.SUCCESS}>Khớp 100% (0 đ lệch)</Badge>
                     {:else}
                       <Badge variant={BADGE_VARIANTS.ERROR}>{summary.discrepancyOrders} đơn lệch</Badge>
                     {/if}
@@ -755,76 +795,229 @@
               </tfoot>
             {/if}
           </Table>
+        {:else}
+          <!-- FULL EXCEL MODE (17 columns for deep audit) -->
+          <Table compact={true}>
+            <thead>
+              <tr>
+                <th class="col-center">STT</th>
+                <th>Mã đơn hàng</th>
+                <th>Ngày giao</th>
+                <th>Sản phẩm</th>
+                <th class="col-right">SL</th>
+                <th>ĐVT</th>
+                <th class="col-right">Giá gốc</th>
+                <th class="col-right">GG NB</th>
+                <th class="col-right">Voucher sàn</th>
+                <th class="col-right">GG TT</th>
+                <th class="col-right">Sau CK</th>
+                <th class="col-right">Khách trả</th>
+                <th class="col-right">Phí sàn</th>
+                <th class="col-right">Quyết toán</th>
+                <th class="col-right">Lệch giá</th>
+                <th class="col-right">Lệch QT</th>
+                <th>Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each rows as row (`full-${row.orderRecordId}-${row.itemId || row.rowNo}`)}
+                <tr
+                  class="clickable-row"
+                  class:row-discrepancy={row.hasDiscrepancy}
+                  onclick={() => openReconDrawer(row)}
+                >
+                  <td class="col-center">{row.rowNo}</td>
+                  <td class="mono-text nowrap">{row.orderId}</td>
+                  <td class="nowrap">{DateHelper.formatDate(row.deliveredDate)}</td>
+                  <td class="product-col">{row.productName}</td>
+                  <td class="col-right">{row.quantity}</td>
+                  <td>{row.unit}</td>
+                  <td class="col-right">{formatVnd(row.originalPrice)}</td>
+                  <td class="col-right">{formatVnd(row.sellerDiscount)}</td>
+                  <td class="col-right">{formatVnd(row.platformVoucher)}</td>
+                  <td class="col-right">{formatVnd(row.paymentDiscount)}</td>
+                  <td class="col-right"><strong>{formatVnd(row.afterDiscountPrice)}</strong></td>
+                  <td class="col-right">{formatVnd(row.buyerPaid)}</td>
+                  <td class="col-right">{formatVnd(row.netPlatformFee)}</td>
+                  <td class="col-right"><strong class="cell-net">{formatVnd(row.settlementAmount)}</strong></td>
+                  <td class="col-right" class:cell-error={isDiffNonZero(row.priceDiff)}>{formatVnd(row.priceDiff)}</td>
+                  <td class="col-right" class:cell-error={isDiffNonZero(row.settlementDiff)}>{formatVnd(row.settlementDiff)}</td>
+                  <td><Badge variant={getReconcileBadgeVariant(row.reconcileStatus)}>{row.sourceStatusLabel}</Badge></td>
+                </tr>
+              {/each}
+            </tbody>
+            {#if summary}
+              <tfoot>
+                <tr class="summary-footer">
+                  <td colspan="4"><strong>TỔNG CỘNG (Đơn đã giao)</strong></td>
+                  <td class="col-right"><strong>{summary.deliveredQuantity}</strong></td>
+                  <td></td>
+                  <td class="col-right"><strong>{formatVnd(summary.originalPriceTotal)}</strong></td>
+                  <td class="col-right"><strong>{formatVnd(summary.sellerDiscountTotal)}</strong></td>
+                  <td class="col-right"><strong>{formatVnd(summary.platformVoucherTotal)}</strong></td>
+                  <td class="col-right"><strong>{formatVnd(summary.paymentDiscountTotal)}</strong></td>
+                  <td class="col-right"><strong>{formatVnd(summary.afterDiscountTotal)}</strong></td>
+                  <td class="col-right"><strong>{formatVnd(summary.buyerPaidTotal)}</strong></td>
+                  <td class="col-right"><strong>{formatVnd(summary.netPlatformFeeTotal)}</strong></td>
+                  <td class="col-right"><strong class="cell-net">{formatVnd(summary.settlementAmountTotal)}</strong></td>
+                  <td colspan="3"></td>
+                </tr>
+              </tfoot>
+            {/if}
+          </Table>
         {/if}
 
-      <!-- TAB 2: LAP HOA DON -->
+      <!-- TAB 2: LAP HOA DON (SMART INVOICE WORKSPACE) -->
       {:else if activeTab === TAB_INVOICES}
-        {#if canManage}
-          <Card accent={CARD_ACCENTS.GREEN} class="ecom-filter-card">
-            <div class="bulk-tax-bar">
-              <div class="bulk-tax-info">
-                <strong>Chốt VAT hàng loạt:</strong> Đang chọn <strong>{selectedInvoiceIds.length}</strong> / {invoices.length} đơn đã giao
-              </div>
-              <div class="bulk-tax-controls">
-                <div class="bulk-ctrl">
-                  <Select options={taxBasisOptions} bind:value={bulkTaxBasis} />
-                </div>
-                {#if bulkTaxBasis !== TaxBasis.NO_VAT}
-                  <div class="bulk-ctrl bulk-ctrl--small">
-                    <Input placeholder="VAT % (vd: 8)" bind:value={bulkVatPercent} />
-                  </div>
-                {/if}
-                <Button
-                  variant={BUTTON_VARIANTS.SUCCESS}
-                  size={BUTTON_SIZES.SM}
-                  onclick={handleBulkApplyTax}
-                  loading={applyingBulkTax}
-                  disabled={selectedInvoiceIds.length === 0}
-                >
-                  Áp dụng VAT
-                </Button>
-              </div>
+        <!-- Progress + 1-click filter pills -->
+        <div class="invoice-header-bar">
+          <div class="inv-progress-block">
+            <div class="inv-progress-top">
+              <span class="inv-progress-title">Tiến độ hoàn thiện hóa đơn kỳ này</span>
+              <span class="inv-progress-num">
+                <strong>{invoiceStats.doneCount}</strong> / {invoiceStats.total} đơn hoàn tất ({invoiceStats.progressPercent}%)
+              </span>
             </div>
-          </Card>
+            <div class="inv-progress-track">
+              <div class="inv-progress-fill" style={`width: ${invoiceStats.progressPercent}%;`}></div>
+            </div>
+          </div>
+
+          <div class="inv-filter-row">
+            <div class="pill-filters">
+              <button
+                type="button"
+                class="filter-pill"
+                class:is-active={invoiceQuickFilter === INV_FILTER_ALL}
+                onclick={() => (invoiceQuickFilter = INV_FILTER_ALL)}
+              >
+                Tất cả <span>{invoiceStats.total}</span>
+              </button>
+              <button
+                type="button"
+                class="filter-pill"
+                class:is-active={invoiceQuickFilter === INV_FILTER_MISSING_VAT}
+                onclick={() => (invoiceQuickFilter = INV_FILTER_MISSING_VAT)}
+              >
+                Chưa chốt VAT <span>{invoiceStats.missingVatCount}</span>
+              </button>
+              <button
+                type="button"
+                class="filter-pill"
+                class:is-active={invoiceQuickFilter === INV_FILTER_MISSING_NO}
+                onclick={() => (invoiceQuickFilter = INV_FILTER_MISSING_NO)}
+              >
+                Chưa có số HĐ <span>{invoiceStats.missingNoCount}</span>
+              </button>
+              <button
+                type="button"
+                class="filter-pill"
+                class:is-active={invoiceQuickFilter === INV_FILTER_ZERO}
+                onclick={() => (invoiceQuickFilter = INV_FILTER_ZERO)}
+              >
+                Đơn 0đ / Hàng tặng <span>{invoiceStats.zeroCount}</span>
+              </button>
+              <button
+                type="button"
+                class="filter-pill"
+                class:is-active={invoiceQuickFilter === INV_FILTER_DONE}
+                onclick={() => (invoiceQuickFilter = INV_FILTER_DONE)}
+              >
+                Đã hoàn tất <span>{invoiceStats.doneCount}</span>
+              </button>
+            </div>
+
+            <input
+              type="text"
+              class="search-input search-input--sm"
+              placeholder="Tìm nhanh mã đơn, tên khách, số HĐ..."
+              bind:value={invoiceKeyword}
+            />
+          </div>
+        </div>
+
+        <!-- Contextual Bulk Action Bar (only shows when checkboxes selected) -->
+        {#if canManage && selectedInvoiceIds.length > 0}
+          <div class="floating-bulk-bar">
+            <div class="bulk-left">
+              <span class="bulk-count">Đang chọn <strong>{selectedInvoiceIds.length}</strong> đơn</span>
+              <Button
+                variant={BUTTON_VARIANTS.PRIMARY}
+                size={BUTTON_SIZES.SM}
+                loading={applyingBulkTax}
+                onclick={handleQuickBulkRetailVat8}
+              >
+                ⚡ Gán nhanh: Khách lẻ + VAT 8%
+              </Button>
+            </div>
+
+            <div class="bulk-right">
+              <select class="compact-select" bind:value={bulkTaxBasis}>
+                {#each taxBasisOptions as opt (opt.value)}
+                  <option value={opt.value}>{opt.label}</option>
+                {/each}
+              </select>
+              {#if bulkTaxBasis !== TaxBasis.NO_VAT}
+                <input
+                  type="text"
+                  class="vat-mini-input"
+                  placeholder="VAT %"
+                  bind:value={bulkVatPercent}
+                />
+              {/if}
+              <Button
+                variant={BUTTON_VARIANTS.SUCCESS}
+                size={BUTTON_SIZES.SM}
+                loading={applyingBulkTax}
+                onclick={handleBulkApplyTax}
+              >
+                Chốt VAT
+              </Button>
+              <button type="button" class="clear-sel-btn" onclick={() => (selectedInvoiceIds = [])}>
+                Bỏ chọn
+              </button>
+            </div>
+          </div>
         {/if}
+
+        <div class="table-hint">
+          Bấm vào bất kỳ dòng đơn nào để mở bảng chỉnh hóa đơn bên phải — dùng nút <strong>Lưu &amp; Đơn tiếp theo →</strong> để chốt liên tục không cần đóng mở popup.
+        </div>
 
         <Table compact={true}>
           <thead>
             <tr>
               {#if canManage}
-                <th class="col-center">
+                <th class="col-center" style="width: 36px;">
                   <input
                     type="checkbox"
-                    checked={allInvoicesSelected}
-                    onchange={toggleAllInvoices}
-                    aria-label="Chọn tất cả hóa đơn"
+                    checked={allFilteredInvoicesSelected}
+                    onchange={toggleAllFilteredInvoices}
+                    aria-label="Chọn tất cả hóa đơn đang hiển thị"
                   />
                 </th>
               {/if}
-              <th class="col-center">STT</th>
-              <th>Mã đơn hàng</th>
-              <th>Ngày giao</th>
+              <th>Đơn hàng</th>
               <th>Người mua (HĐ)</th>
               <th>Sản phẩm</th>
-              <th class="col-right">SL</th>
-              <th class="col-right">Khách trả</th>
-              <th>Cơ sở thuế</th>
-              <th class="col-right">VAT</th>
-              <th class="col-right">Trước VAT</th>
-              <th class="col-right">Tiền VAT</th>
-              <th class="col-right">Tổng tiền HĐ</th>
-              <th>Số HĐ / Ngày HĐ</th>
-              <th>Việc còn cần làm</th>
-              {#if canManage}
-                <th class="col-center">Thao tác</th>
-              {/if}
+              <th class="col-right">Giá tính thuế</th>
+              <th class="col-right">Thuế VAT</th>
+              <th>Số &amp; Ngày HĐ</th>
+              <th>Tình trạng</th>
             </tr>
           </thead>
           <tbody>
-            {#each invoices as inv (inv.orderRecordId)}
-              <tr>
+            {#each filteredInvoices as inv (inv.orderRecordId)}
+              <tr
+                class="clickable-row"
+                class:row-selected={activeInvoiceId === inv.orderRecordId && invoiceDrawerOpen}
+                onclick={() => openInvoiceDrawerById(inv.orderRecordId)}
+              >
                 {#if canManage}
-                  <td class="col-center">
+                  <td
+                    class="col-center"
+                    onclick={(e) => e.stopPropagation()}
+                  >
                     <input
                       type="checkbox"
                       checked={selectedInvoiceIds.includes(inv.orderRecordId)}
@@ -833,56 +1026,65 @@
                     />
                   </td>
                 {/if}
-                <td class="col-center">{inv.rowNo}</td>
-                <td class="mono-cell">{inv.orderId}</td>
-                <td class="nowrap">{DateHelper.formatDate(inv.deliveredDate)}</td>
-                <td class:cell-missing={isPendingInvoiceField(inv.buyerInvoiceName)}>
-                  {inv.buyerInvoiceName || 'Khách lẻ chưa xác nhận'}
+                <td>
+                  <div class="cell-primary mono-text">{inv.orderId}</div>
+                  <div class="cell-sub">{DateHelper.formatDate(inv.deliveredDate)}</div>
                 </td>
-                <td class="product-cell">{inv.productName}</td>
-                <td class="col-right">{inv.quantity}</td>
-                <td class="col-right strong-cell">{formatVnd(inv.buyerPaid)}</td>
-                <td class:cell-missing={isPendingInvoiceField(inv.taxBasis)}>
-                  {getTaxBasisLabel(inv.taxBasis)}
-                </td>
-                <td class="col-right" class:cell-missing={inv.vatRate === null || inv.vatRate === undefined}>
-                  {formatVatPercent(inv.vatRate)}
-                </td>
-                <td class="col-right">{formatDecimal(inv.amountBeforeVat)}</td>
-                <td class="col-right">{formatDecimal(inv.vatAmount)}</td>
-                <td class="col-right strong-cell">{formatDecimal(inv.invoiceTotalAmount)}</td>
-                <td class:cell-missing={isPendingInvoiceField(inv.invoiceNumber)}>
-                  {#if inv.invoiceNumber}
-                    <div><strong>{inv.invoiceNumber}</strong></div>
-                    <div class="sub-text">{DateHelper.formatDate(inv.invoiceDate)}</div>
+                <td>
+                  {#if StringHelper.isNotBlank(inv.buyerInvoiceName)}
+                    <div class="cell-primary">{inv.buyerInvoiceName}</div>
+                    {#if StringHelper.isNotBlank(inv.buyerTaxCode)}
+                      <div class="cell-sub">MST: {inv.buyerTaxCode}</div>
+                    {/if}
                   {:else}
-                    {UI_CONSTANTS.EMPTY_PLACEHOLDER}
+                    <span class="pending-dot-label">
+                      <span class="dot dot--amber"></span> Chưa xác nhận khách
+                    </span>
+                  {/if}
+                </td>
+                <td class="product-col">
+                  <div class="cell-primary">{inv.productName}</div>
+                  <div class="cell-sub">SL: <strong>{inv.quantity}</strong> {inv.unit}</div>
+                </td>
+                <td class="col-right">
+                  <div class="cell-primary">{formatVnd(inv.referencePriceAfterSellerDiscount)} đ</div>
+                  <div class="cell-sub">Khách trả: {formatVnd(inv.buyerPaid)} đ</div>
+                </td>
+                <td class="col-right">
+                  {#if inv.taxBasis}
+                    <div class="cell-primary">
+                      {getTaxBasisLabel(inv.taxBasis)} ({formatVatPercent(inv.vatRate)})
+                    </div>
+                    <div class="cell-sub">
+                      VAT: {formatVnd(inv.vatAmount)} đ · Tổng: {formatVnd(inv.invoiceTotalAmount)} đ
+                    </div>
+                  {:else}
+                    <span class="pending-dot-label">
+                      <span class="dot dot--amber"></span> Chưa chốt VAT
+                    </span>
+                  {/if}
+                </td>
+                <td>
+                  {#if StringHelper.isNotBlank(inv.invoiceNumber)}
+                    <div class="cell-primary mono-text">#{inv.invoiceNumber}</div>
+                    <div class="cell-sub">{DateHelper.formatDate(inv.invoiceDate)}</div>
+                  {:else}
+                    <span class="cell-sub">Chưa phát hành</span>
                   {/if}
                 </td>
                 <td>
                   {#if inv.pendingAction === 'Hoàn tất'}
-                    <Badge variant={BADGE_VARIANTS.SUCCESS}>Hoàn tất</Badge>
+                    <Badge variant={BADGE_VARIANTS.SUCCESS}>✓ Hoàn tất</Badge>
                   {:else}
                     <Badge variant={BADGE_VARIANTS.WARNING}>{inv.pendingAction}</Badge>
                   {/if}
                 </td>
-                {#if canManage}
-                  <td class="col-center">
-                    <Button
-                      variant={BUTTON_VARIANTS.OUTLINE}
-                      size={BUTTON_SIZES.SM}
-                      onclick={() => openEditInvoiceModal(inv)}
-                    >
-                      Chỉnh sửa
-                    </Button>
-                  </td>
-                {/if}
               </tr>
             {/each}
           </tbody>
         </Table>
 
-      <!-- TAB 3: WITHDRAWALS & IMPORT HISTORY (Stacked vertically, never side-by-side) -->
+      <!-- TAB 3: WITHDRAWALS & IMPORT HISTORY -->
       {:else if activeTab === TAB_HISTORY}
         <div class="stacked-section">
           <Card
@@ -891,7 +1093,7 @@
             accent={CARD_ACCENTS.GREEN}
           >
             {#if withdrawals.length === 0}
-              <p class="empty-desc">Chưa có giao dịch rút tiền nào được nhập.</p>
+              <p class="empty-state__desc">Chưa có giao dịch rút tiền nào được nhập.</p>
             {:else}
               <Table compact={true}>
                 <thead>
@@ -909,10 +1111,10 @@
                   {#each withdrawals as wd (wd.id)}
                     <tr>
                       <td><Badge variant={BADGE_VARIANTS.NEUTRAL}>{wd.txType}</Badge></td>
-                      <td class="mono-cell">{wd.referenceId}</td>
+                      <td class="mono-text">{wd.referenceId}</td>
                       <td>{DateHelper.formatDateTime(wd.requestedAt)}</td>
                       <td>{DateHelper.formatDateTime(wd.succeededAt)}</td>
-                      <td class="col-right strong-cell">{formatVnd(wd.amount)}</td>
+                      <td class="col-right"><strong>{formatVnd(wd.amount)} đ</strong></td>
                       <td>{wd.txStatus || UI_CONSTANTS.EMPTY_PLACEHOLDER}</td>
                       <td>{wd.bankAccountMasked || UI_CONSTANTS.EMPTY_PLACEHOLDER}</td>
                     </tr>
@@ -928,7 +1130,7 @@
             accent={CARD_ACCENTS.ORANGE}
           >
             {#if importBatches.length === 0}
-              <p class="empty-desc">Chưa có lịch sử nhập file nào.</p>
+              <p class="empty-state__desc">Chưa có lịch sử nhập file nào.</p>
             {:else}
               <Table compact={true}>
                 <thead>
@@ -964,15 +1166,11 @@
 
       <!-- TAB 4: SKU MAPPING -->
       {:else if activeTab === TAB_SKU}
-        <Card
-          title="Bảng ánh xạ SKU sàn → Tên hàng chuẩn Premier Nuts"
-          subtitle="Chuẩn hóa tên sản phẩm khi đối chiếu và xuất hóa đơn (ví dụ: HC250 → Hạt Chia 250g)"
-          accent={CARD_ACCENTS.ORANGE}
-        >
+        <Card accent={CARD_ACCENTS.ORANGE}>
           {#snippet header()}
             <div>
-              <h3 class="card-title-inline">Bảng ánh xạ SKU sàn TMĐT</h3>
-              <p class="card-subtitle-inline">Áp dụng tự động cho mọi đơn hàng nhập mới hoặc cập nhật</p>
+              <h3 class="card-title-inline">Bảng ánh xạ SKU sàn → Tên hàng chuẩn Premier Nuts</h3>
+              <p class="card-subtitle-inline">Áp dụng tự động cho mọi đơn hàng nhập mới hoặc cập nhật định kỳ</p>
             </div>
             {#if canManage}
               <Button variant={BUTTON_VARIANTS.PRIMARY} size={BUTTON_SIZES.SM} onclick={openCreateSkuModal}>
@@ -998,8 +1196,8 @@
             <tbody>
               {#each skuMappings as sku (sku.id)}
                 <tr>
-                  <td class="mono-cell strong-cell">{sku.sellerSku}</td>
-                  <td class="mono-cell">{sku.canonicalCode}</td>
+                  <td class="mono-text"><strong>{sku.sellerSku}</strong></td>
+                  <td class="mono-text">{sku.canonicalCode}</td>
                   <td>{sku.canonicalName}</td>
                   <td>{sku.unit}</td>
                   <td class="col-right">{formatVatPercent(sku.defaultVatRate)}</td>
@@ -1024,44 +1222,59 @@
     </Tabs>
   </div>
 
+  <!-- SLIDE-OVER DRAWERS -->
+  <ReconciliationDetailDrawer
+    bind:open={reconDrawerOpen}
+    row={activeReconRow}
+    onOpenInvoice={openInvoiceDrawerById}
+  />
+
+  <InvoiceEditorDrawer
+    bind:open={invoiceDrawerOpen}
+    invoice={activeInvoiceRow}
+    currentIndex={activeInvoiceIndex}
+    totalCount={filteredInvoices.length}
+    {canManage}
+    onSaved={handleInvoiceSaved}
+    onNavigate={handleInvoiceNavigate}
+  />
+
   <!-- MODAL: IMPORT EXCEL TIKTOK -->
   <Modal bind:open={importModalOpen} title="Nhập file Excel TikTok Shop (Cập nhật định kỳ)" size="md">
     <div class="modal-form">
       <p class="modal-hint">
-        Bạn có thể tải lên <strong>cả 2 file cùng lúc</strong> hoặc <strong>từng file riêng lẻ</strong>. Các đơn hàng trùng mã <code>Order ID</code> sẽ được tự động cập nhật (Upsert) mà <strong>không làm mất số hóa đơn, tên khách hay VAT</strong> mà kế toán đã nhập.
+        Tải lên <strong>cả 2 file cùng lúc</strong> hoặc <strong>từng file riêng</strong>. Đơn hàng đã tồn tại sẽ được cập nhật thông minh (Upsert) và <strong>giữ nguyên 100% số hóa đơn, tên khách, VAT</strong> đã nhập.
       </p>
 
-      <div class="file-field">
-        <label class="file-label" for="ecom-order-file">
-          1. File Danh sách đơn hàng (<code>Tất cả đơn hàng...xlsx</code> / sheet <code>OrderSKUList</code>)
-        </label>
+      <label class="dropzone-box" for="ecom-order-file">
+        <span class="dropzone-title">1. File Danh sách đơn hàng (OrderSKUList)</span>
+        <span class="dropzone-sub">Chọn file <code>Tất cả đơn hàng...xlsx</code></span>
         <input
           id="ecom-order-file"
           type="file"
           accept=".xlsx,.xls"
-          class="file-input"
+          class="dropzone-input"
           onchange={handleOrderFileChange}
         />
         {#if orderFile}
-          <span class="file-selected">Đã chọn: {orderFile.name}</span>
+          <span class="dropzone-picked">✓ {orderFile.name}</span>
         {/if}
-      </div>
+      </label>
 
-      <div class="file-field">
-        <label class="file-label" for="ecom-income-file">
-          2. File Báo cáo thu nhập (<code>income_...xlsx</code> / sheet <code>Chi tiết đơn hàng</code> &amp; <code>Lịch sử rút tiền</code>)
-        </label>
+      <label class="dropzone-box" for="ecom-income-file">
+        <span class="dropzone-title">2. File Báo cáo thu nhập (Income + Rút tiền)</span>
+        <span class="dropzone-sub">Chọn file <code>income_...xlsx</code></span>
         <input
           id="ecom-income-file"
           type="file"
           accept=".xlsx,.xls"
-          class="file-input"
+          class="dropzone-input"
           onchange={handleIncomeFileChange}
         />
         {#if incomeFile}
-          <span class="file-selected">Đã chọn: {incomeFile.name}</span>
+          <span class="dropzone-picked">✓ {incomeFile.name}</span>
         {/if}
-      </div>
+      </label>
     </div>
 
     {#snippet footer()}
@@ -1070,50 +1283,6 @@
       </Button>
       <Button variant={BUTTON_VARIANTS.PRIMARY} onclick={handleImportSubmit} loading={importing}>
         Nhập &amp; Đối chiếu tự động
-      </Button>
-    {/snippet}
-  </Modal>
-
-  <!-- MODAL: EDIT INVOICE -->
-  <Modal
-    bind:open={editInvoiceModalOpen}
-    title={editInvoiceModalTitle}
-    size="md"
-  >
-    <div class="modal-form">
-      <div class="form-grid-2">
-        <Input label="Tên người mua trên hóa đơn" bind:value={invBuyerName} placeholder="VD: Khách lẻ không lấy hóa đơn" />
-        <Input label="Mã số thuế (nếu xuất công ty)" bind:value={invBuyerTaxCode} placeholder="VD: 0312345678" />
-      </div>
-      <Input label="Địa chỉ người mua" bind:value={invBuyerAddress} placeholder="Địa chỉ xuất hóa đơn..." />
-      <label class="checkbox-label">
-        <input type="checkbox" bind:checked={invBuyerVerified} />
-        <span>Đã xác nhận thông tin người mua</span>
-      </label>
-
-      <div class="form-grid-2">
-        <Select label="Cơ sở tính thuế VAT" options={taxBasisOptions} bind:value={invTaxBasis} />
-        <Input
-          label="Thuế suất VAT (%)"
-          bind:value={invVatPercent}
-          placeholder="8 hoặc 10"
-          disabled={invTaxBasis === TaxBasis.NO_VAT}
-        />
-      </div>
-
-      <div class="form-grid-2">
-        <Input label="Số hóa đơn" bind:value={invNumber} placeholder="VD: 0000123" />
-        <Input label="Ngày xuất hóa đơn" type="date" bind:value={invDate} />
-      </div>
-      <Input label="Ghi chú kế toán" bind:value={invNote} placeholder="Ghi chú nội bộ..." />
-    </div>
-
-    {#snippet footer()}
-      <Button variant={BUTTON_VARIANTS.OUTLINE} onclick={() => (editInvoiceModalOpen = false)}>
-        Hủy
-      </Button>
-      <Button variant={BUTTON_VARIANTS.PRIMARY} onclick={handleSaveInvoice} loading={savingInvoice}>
-        Lưu thông tin hóa đơn
       </Button>
     {/snippet}
   </Modal>
@@ -1145,67 +1314,265 @@
 {/if}
 
 <style>
-  .ecom-page {
+  .cockpit-page {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 14px;
   }
 
-  .ecom-kpi-grid {
+  /* Compact KPI Strip */
+  .kpi-strip {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 16px;
-  }
-
-  .ecom-alert-banner {
-    background: var(--pn-error-bg);
-    border: 1px solid var(--pn-error);
-    color: var(--pn-error);
-    padding: 12px 16px;
-    border-radius: var(--pn-radius);
-    font-size: 13.5px;
-  }
-
-  :global(.ecom-filter-card) {
-    margin-bottom: 16px;
-  }
-
-  .filter-bar {
-    display: flex;
-    flex-wrap: wrap;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
     gap: 12px;
-    align-items: flex-end;
   }
 
-  .filter-item {
-    min-width: 170px;
-    flex: 1 1 170px;
-  }
-
-  .filter-item--keyword {
-    flex: 2 1 240px;
-  }
-
-  .filter-actions {
+  .kpi-tile {
+    background: var(--pn-paper);
+    border: 1px solid var(--pn-line);
+    border-radius: var(--pn-radius-lg);
+    padding: 13px 16px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    margin-bottom: 14px;
+    gap: 4px;
+    box-shadow: var(--pn-shadow-sm);
   }
 
-  .filter-btns {
+  .kpi-tile--highlight {
+    border-left: 4px solid var(--pn-green);
+    background: linear-gradient(135deg, #ffffff 0%, #f8fcf2 100%);
+  }
+
+  .kpi-tile__top {
     display: flex;
-    gap: 8px;
-  }
-
-  .checkbox-label {
-    display: inline-flex;
+    justify-content: space-between;
     align-items: center;
     gap: 8px;
+  }
+
+  .kpi-tile__label {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--pn-ink-soft);
+  }
+
+  .kpi-tile__badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: var(--pn-radius-pill);
+    background: var(--pn-sidebar-bg);
+    border: 1px solid var(--pn-line);
+    color: var(--pn-ink);
+  }
+
+  .kpi-tile__val {
+    font-size: 21px;
+    font-weight: 800;
+    color: var(--pn-ink);
+    font-feature-settings: 'tnum';
+    line-height: 1.2;
+  }
+
+  .kpi-tile__val--warn {
+    color: var(--pn-warning);
+  }
+
+  .kpi-tile__val--net {
+    color: var(--pn-green-dark);
+  }
+
+  .kpi-tile__unit {
     font-size: 13px;
     font-weight: 600;
+    color: var(--pn-ink-soft);
+  }
+
+  .kpi-tile__sub {
+    font-size: 12px;
+    color: var(--pn-ink-soft);
+  }
+
+  /* Toolbar */
+  .toolbar-panel {
+    background: var(--pn-paper);
+    border: 1px solid var(--pn-line);
+    border-radius: var(--pn-radius-lg);
+    padding: 10px 14px;
+    margin-bottom: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .toolbar-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+  }
+
+  .search-input {
+    font-family: var(--pn-font-family);
+    font-size: 13px;
+    padding: 7px 12px;
+    border: 1px solid var(--pn-line-dark);
+    border-radius: var(--pn-radius);
+    background: var(--pn-paper);
+    color: var(--pn-ink);
+    min-width: 220px;
+    flex: 1 1 220px;
+    max-width: 320px;
+    outline: none;
+  }
+
+  .search-input--sm {
+    max-width: 260px;
+  }
+
+  .search-input:focus,
+  .compact-select:focus,
+  .compact-date:focus,
+  .vat-mini-input:focus {
+    border-color: var(--pn-orange);
+    box-shadow: 0 0 0 2px rgba(240, 130, 30, 0.16);
+  }
+
+  .compact-select,
+  .compact-date {
+    font-family: var(--pn-font-family);
+    font-size: 13px;
+    padding: 7px 10px;
+    border: 1px solid var(--pn-line-dark);
+    border-radius: var(--pn-radius);
+    background: var(--pn-paper);
+    color: var(--pn-ink);
+    outline: none;
+  }
+
+  .toggle-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: var(--pn-radius);
+    border: 1px solid var(--pn-line-dark);
+    background: var(--pn-sidebar-bg);
     color: var(--pn-ink);
     cursor: pointer;
+  }
+
+  .toggle-chip.is-active {
+    border-color: var(--pn-error);
+    background: var(--pn-error-bg);
+    color: var(--pn-error);
+  }
+
+  .segmented-control {
+    display: inline-flex;
+    background: var(--pn-sidebar-bg);
+    border: 1px solid var(--pn-line);
+    border-radius: var(--pn-radius);
+    padding: 2px;
+  }
+
+  .seg-btn {
+    border: none;
+    background: transparent;
+    padding: 6px 12px;
+    border-radius: 5px;
+    font-family: var(--pn-font-family);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--pn-ink-soft);
+    cursor: pointer;
+    transition: all var(--pn-transition);
+  }
+
+  .seg-btn.is-active {
+    background: var(--pn-paper);
+    color: var(--pn-orange-hover);
+    box-shadow: var(--pn-shadow-sm);
+  }
+
+  .table-hint {
+    font-size: 12px;
+    color: var(--pn-ink-soft);
+    margin-bottom: 8px;
+  }
+
+  /* Table cells */
+  .clickable-row {
+    cursor: pointer;
+    transition: background 0.14s ease;
+  }
+
+  .row-selected td {
+    background: var(--pn-orange-mist) !important;
+  }
+
+  .row-discrepancy td {
+    background: #fff5f5 !important;
+  }
+
+  .cell-primary {
+    font-weight: 700;
+    color: var(--pn-ink);
+    line-height: 1.3;
+  }
+
+  .cell-sub {
+    font-size: 11.5px;
+    color: var(--pn-ink-soft);
+    margin-top: 2px;
+  }
+
+  .cell-soft {
+    font-weight: 600;
+    color: var(--pn-ink-soft);
+  }
+
+  .cell-net {
+    font-weight: 800;
+    color: var(--pn-green-dark);
+  }
+
+  .cell-error {
+    color: var(--pn-error);
+    font-weight: 700;
+  }
+
+  .mono-text {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12px;
+  }
+
+  .sku-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 700;
+    color: var(--pn-ink);
+  }
+
+  .pill-mini {
+    display: inline-block;
+    margin-left: 5px;
+    padding: 0 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    border-radius: 4px;
+    background: var(--pn-orange-light);
+    color: var(--pn-orange-hover);
+  }
+
+  .product-col {
+    max-width: 280px;
   }
 
   .col-center {
@@ -1222,102 +1589,199 @@
     white-space: nowrap;
   }
 
-  .mono-cell {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 12px;
-    white-space: nowrap;
+  .match-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: var(--pn-radius-pill);
   }
 
-  .multi-sku-tag {
-    display: inline-block;
-    margin-left: 4px;
-    font-size: 11px;
-    color: var(--pn-orange);
-    font-weight: 600;
+  .match-pill--ok {
+    background: var(--pn-success-bg);
+    color: var(--pn-success);
   }
 
-  .product-cell {
-    min-width: 180px;
-    max-width: 260px;
+  .match-pill--err {
+    background: var(--pn-error-bg);
+    color: var(--pn-error);
   }
 
-  .product-name {
-    font-weight: 600;
+  .summary-footer td {
+    background: var(--pn-cream);
+    border-top: 2px solid var(--pn-orange);
+  }
+
+  /* Invoice Progress & Filter Pills */
+  .invoice-header-bar {
+    background: var(--pn-paper);
+    border: 1px solid var(--pn-line);
+    border-radius: var(--pn-radius-lg);
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .inv-progress-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    margin-bottom: 6px;
+  }
+
+  .inv-progress-title {
+    font-weight: 700;
     color: var(--pn-ink);
   }
 
-  .product-sku {
-    font-size: 11.5px;
+  .inv-progress-num {
     color: var(--pn-ink-soft);
   }
 
-  .strong-cell {
+  .inv-progress-track {
+    height: 8px;
+    border-radius: var(--pn-radius-pill);
+    background: var(--pn-line);
+    overflow: hidden;
+  }
+
+  .inv-progress-fill {
+    height: 100%;
+    background: var(--pn-green);
+    border-radius: var(--pn-radius-pill);
+    transition: width 0.25s ease;
+  }
+
+  .inv-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .pill-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .filter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: var(--pn-radius-pill);
+    border: 1px solid var(--pn-line-dark);
+    background: var(--pn-sidebar-bg);
+    color: var(--pn-ink-soft);
+    font-family: var(--pn-font-family);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all var(--pn-transition);
+  }
+
+  .filter-pill span {
+    background: var(--pn-paper);
+    border: 1px solid var(--pn-line);
+    padding: 0 6px;
+    border-radius: var(--pn-radius-pill);
+    font-size: 11px;
     font-weight: 700;
   }
 
-  .sub-text {
-    font-size: 11.5px;
-    color: var(--pn-ink-soft);
+  .filter-pill.is-active {
+    background: var(--pn-orange);
+    border-color: var(--pn-orange);
+    color: #ffffff;
   }
 
-  .row-discrepancy {
-    background: #fff4f2 !important;
+  .filter-pill.is-active span {
+    background: rgba(255, 255, 255, 0.22);
+    border-color: transparent;
+    color: #ffffff;
   }
 
-  .cell-error {
-    color: var(--pn-error);
-    font-weight: 700;
-  }
-
-  .cell-missing {
-    background: #fef9e7;
-    color: var(--pn-ink-soft);
-  }
-
-  .summary-footer-row td {
-    background: var(--pn-cream);
-    border-top: 2px solid var(--pn-orange);
-    font-size: 13px;
-  }
-
-  .bulk-tax-bar {
+  /* Floating Bulk Bar */
+  .floating-bulk-bar {
+    background: #2b2116;
+    color: #ffffff;
+    border-radius: var(--pn-radius-lg);
+    padding: 10px 16px;
+    margin-bottom: 10px;
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 12px;
+    box-shadow: var(--pn-shadow-md);
   }
 
-  .bulk-tax-info {
-    font-size: 13.5px;
-    color: var(--pn-ink);
-  }
-
-  .bulk-tax-controls {
+  .bulk-left,
+  .bulk-right {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 10px;
   }
 
-  .bulk-ctrl {
-    min-width: 210px;
+  .bulk-count {
+    font-size: 13px;
   }
 
-  .bulk-ctrl--small {
-    min-width: 110px;
-    max-width: 120px;
+  .vat-mini-input {
+    width: 72px;
+    font-family: var(--pn-font-family);
+    font-size: 13px;
+    padding: 7px 8px;
+    border: 1px solid var(--pn-line-dark);
+    border-radius: var(--pn-radius);
+    background: var(--pn-paper);
+    color: var(--pn-ink);
+    outline: none;
   }
 
-  .bulk-ctrl :global(.pn-select-group),
-  .bulk-ctrl :global(.pn-input-group) {
-    margin-bottom: 0;
+  .clear-sel-btn {
+    background: transparent;
+    border: none;
+    color: #e2d5c4;
+    font-family: var(--pn-font-family);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+
+  /* Subtle pending indicator (replaces ugly yellow cell background) */
+  .pending-dot-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--pn-ink-soft);
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .dot--amber {
+    background: var(--pn-orange);
   }
 
   .stacked-section {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 16px;
   }
 
   .card-title-inline {
@@ -1328,24 +1792,24 @@
   }
 
   .card-subtitle-inline {
-    margin: 4px 0 0;
+    margin: 3px 0 0;
     font-size: 13px;
     color: var(--pn-ink-soft);
   }
 
-  .empty-box {
+  .empty-state {
     text-align: center;
     padding: 36px 20px;
   }
 
-  .empty-title {
-    margin: 0 0 8px;
+  .empty-state__title {
     font-size: 16px;
     font-weight: 700;
     color: var(--pn-ink);
+    margin-bottom: 6px;
   }
 
-  .empty-desc {
+  .empty-state__desc {
     margin: 0;
     font-size: 13.5px;
     color: var(--pn-ink-soft);
@@ -1360,7 +1824,7 @@
 
   .modal-hint {
     margin: 0;
-    padding: 12px 14px;
+    padding: 11px 14px;
     border-radius: var(--pn-radius);
     background: var(--pn-cream);
     border: 1px solid var(--pn-line);
@@ -1368,30 +1832,44 @@
     color: var(--pn-ink);
   }
 
-  .file-field {
+  .dropzone-box {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 12px 14px;
-    border: 1px dashed var(--pn-line-dark);
-    border-radius: var(--pn-radius);
+    gap: 4px;
+    padding: 14px 16px;
+    border: 1.5px dashed var(--pn-line-dark);
+    border-radius: var(--pn-radius-lg);
     background: var(--pn-sidebar-bg);
+    cursor: pointer;
+    transition: all var(--pn-transition);
   }
 
-  .file-label {
-    font-size: 13px;
-    font-weight: 600;
+  .dropzone-box:hover {
+    border-color: var(--pn-orange);
+    background: var(--pn-orange-mist);
+  }
+
+  .dropzone-title {
+    font-size: 13.5px;
+    font-weight: 700;
     color: var(--pn-ink);
   }
 
-  .file-input {
-    font-size: 13px;
+  .dropzone-sub {
+    font-size: 12px;
+    color: var(--pn-ink-soft);
   }
 
-  .file-selected {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--pn-green);
+  .dropzone-input {
+    margin-top: 6px;
+    font-size: 12.5px;
+  }
+
+  .dropzone-picked {
+    margin-top: 4px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--pn-green-dark);
   }
 
   .form-grid-2 {

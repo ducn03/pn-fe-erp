@@ -191,6 +191,16 @@ const APP_ROUTES: RouteDefinition[] = [
     ]
   },
   {
+    match: (path) => /^\/ecommerce\/[^/]+\/?$/.test(path),
+    title: 'Chi Tiết Đối Chiếu & Hóa Đơn',
+    subtitle: 'Xem toàn màn hình bóc tách dòng tiền, sản phẩm và lập hóa đơn cho đơn hàng sàn TMĐT',
+    breadcrumbs: (_path, leafLabel) => [
+      { label: 'Premier Nuts', href: '/' },
+      { label: 'Đối chiếu & Hóa đơn Sàn', href: '/ecommerce' },
+      { label: leafLabel || 'Chi tiết đơn' }
+    ]
+  },
+  {
     match: (path) => path === '/health',
     title: 'Giám Sát Hệ Thống',
     subtitle: 'Kiểm tra trạng thái hoạt động thực tế của API Gateway, Identity Service và Cơ sở dữ liệu PostgreSQL',
